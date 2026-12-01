@@ -20,6 +20,7 @@ import {
   Monitor,
   Sparkles,
   RotateCcw,
+  MessageCircle,
 } from 'lucide-react';
 import { useInstitute } from '../context/InstituteContext';
 import { Enquiry, EnquiryStatus, PaymentMethod } from '../types';
@@ -250,6 +251,104 @@ export const Enquiries: React.FC = () => {
     } catch {
       showToast('Failed to delete enquiry.', 'error');
     }
+  };
+
+  const formatWhatsAppNumber = (phone: string): string => {
+    const digits = (phone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.length === 10) return `91${digits}`;
+    if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+    return digits;
+  };
+
+  const formatTelHref = (phone: string): string => {
+    const cleaned = (phone || '').replace(/[^\d+]/g, '');
+    return cleaned ? `tel:${cleaned}` : '#';
+  };
+
+  const escapeVCardValue = (value: string): string =>
+    (value || '')
+      .replace(/\\/g, '\\\\')
+      .replace(/\r?\n/g, '\\n')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,');
+
+  const buildEnquiryWhatsAppMessage = (enq: Enquiry): string => {
+    const instituteName = settings.instituteName?.trim() || 'Tech Vision Computer Class';
+    const visitorName = enq.fullName?.trim() || 'Student';
+    const visitDateText = enq.enquiryDate ? ` on ${formatDate(enq.enquiryDate)}` : '';
+
+    const lines: string[] = [
+      `Hello *${visitorName}*!`,
+      '',
+      `Warm greetings from *${instituteName}*! Thank you so much for visiting our center${visitDateText} — it was truly a pleasure meeting you and understanding your learning goals.`,
+      '',
+      enq.courseName
+        ? `We hope our counseling session and computer lab tour gave you clear guidance about our *${enq.courseName}* course.`
+        : `We hope our counseling session and computer lab tour gave you clear guidance about our courses.`,
+      `At *${instituteName}*, every student learns on a dedicated 1-to-1 practical PC with personal faculty mentorship and job-ready project practice.`,
+      `Whenever you are ready to confirm your admission or if you have any questions about batch timings, syllabus, or fees, simply reply to this message or call us anytime!`,
+      '',
+      `Warm regards,`,
+      `*${instituteName}*`,
+      `PINKY MA'AM`,
+      ...(settings.phone ? [`Phone: ${settings.phone}`] : []),
+      ...(settings.address ? [`Address: ${settings.address}`] : []),
+      ...(settings.website ? [`Website: ${settings.website}`] : []),
+    ];
+
+    return lines.join('\n');
+  };
+
+  const downloadEnquiryVCard = (enq: Enquiry) => {
+    const instituteName = settings.instituteName?.trim() || 'Tech Vision Computer Class';
+    const fullName = (enq.fullName || 'Visitor').trim();
+    const nameParts = fullName.split(/\s+/);
+    const firstName = nameParts[0] || fullName;
+    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
+    const waNumber = formatWhatsAppNumber(enq.mobile);
+    const formattedPhone = waNumber ? `+${waNumber}` : enq.mobile;
+    const altWaNumber = enq.alternatePhone ? formatWhatsAppNumber(enq.alternatePhone) : '';
+
+    const noteParts = [
+      `Visited ${instituteName}`,
+      enq.courseName ? `Course: ${enq.courseName}` : '',
+      enq.enquiryDate ? `Enquiry Date: ${formatDate(enq.enquiryDate)}` : '',
+      enq.enquiryId ? `Ref: ${enq.enquiryId}` : '',
+    ].filter(Boolean);
+
+    const vcardLines = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      `N:${escapeVCardValue(lastName)};${escapeVCardValue(firstName)};;;`,
+      `FN:${escapeVCardValue(fullName)}`,
+      `ORG:${escapeVCardValue(`${instituteName} (Enquiry)`)}`,
+      ...(formattedPhone ? [`TEL;TYPE=CELL,VOICE:${formattedPhone}`] : []),
+      ...(altWaNumber ? [`TEL;TYPE=HOME,VOICE:+${altWaNumber}`] : []),
+      ...(enq.email ? [`EMAIL;TYPE=INTERNET:${escapeVCardValue(enq.email)}`] : []),
+      `NOTE:${escapeVCardValue(noteParts.join(' | '))}`,
+      'END:VCARD',
+    ];
+
+    const vcardContent = vcardLines.join('\r\n');
+    const blob = new Blob([vcardContent], { type: 'text/vcard;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeFileName = fullName.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'contact';
+    link.href = url;
+    link.download = `${safeFileName}_${enq.enquiryId || 'enquiry'}.vcf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleEnquiryWhatsAppClick = (enq: Enquiry) => {
+    downloadEnquiryVCard(enq);
+    showToast(
+      `Saved "${enq.fullName}" contact card & opening WhatsApp greeting!`,
+      'success'
+    );
   };
 
   // Filtered enquiries
@@ -823,6 +922,31 @@ export const Enquiries: React.FC = () => {
                         {enq.qualification && (
                           <div className="text-[10px] text-slate-400 mt-0.5">
                             {enq.qualification}
+                          </div>
+                        )}
+                        {formatWhatsAppNumber(enq.mobile) && (
+                          <div className="flex items-center gap-1.5 mt-2">
+                            <a
+                              href={formatTelHref(enq.mobile)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border border-cyan-200 text-[11px] font-bold transition"
+                              title={`Call ${enq.fullName} (${enq.mobile})`}
+                            >
+                              <Phone className="w-3 h-3" />
+                              Call
+                            </a>
+                            <a
+                              href={`https://wa.me/${formatWhatsAppNumber(enq.mobile)}?text=${encodeURIComponent(
+                                buildEnquiryWhatsAppMessage(enq)
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => handleEnquiryWhatsAppClick(enq)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition"
+                              title={`Save ${enq.fullName}'s contact & send WhatsApp greeting`}
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              WhatsApp
+                            </a>
                           </div>
                         )}
                       </td>
