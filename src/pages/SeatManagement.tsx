@@ -27,6 +27,7 @@ export const SeatManagement: React.FC = () => {
     updateStudent,
     updateSeatNotes,
     sync14ComputerLayout,
+    openStudentProfile,
   } = useInstitute();
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
@@ -221,9 +222,17 @@ export const SeatManagement: React.FC = () => {
           ) : selectedBatchId !== 'ALL' ? (
             batchStudent ? (
               <div>
-                <div className="font-bold text-[11px] text-white truncate">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openStudentProfile(batchStudent);
+                  }}
+                  className="font-bold text-[11px] text-white hover:text-cyan-300 hover:underline underline-offset-2 truncate block max-w-full text-left transition cursor-pointer"
+                  title={`View full profile for ${batchStudent.fullName}`}
+                >
                   {batchStudent.fullName}
-                </div>
+                </button>
                 <div className="text-[10px] text-cyan-300 font-mono truncate">
                   GR: {batchStudent.grNo || batchStudent.studentId}
                 </div>
@@ -497,18 +506,21 @@ export const SeatManagement: React.FC = () => {
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {assignedList.map((st) => (
-                            <span
+                            <button
                               key={st.id}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-900 font-medium"
+                              type="button"
+                              onClick={() => openStudentProfile(st)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 hover:bg-cyan-50 border border-blue-200 hover:border-cyan-300 text-[11px] text-blue-900 hover:text-cyan-800 font-medium transition cursor-pointer"
+                              title={`View full profile for ${st.fullName}`}
                             >
                               <strong className="font-mono text-blue-700">
                                 {st.grNo || st.studentId}
                               </strong>
-                              <span>{st.fullName}</span>
+                              <span className="hover:underline underline-offset-2">{st.fullName}</span>
                               <span className="text-[10px] text-slate-500">
                                 ({st.batchName || st.batchId || '1-Hr'})
                               </span>
-                            </span>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -629,7 +641,17 @@ export const SeatManagement: React.FC = () => {
                             <span className="font-mono font-bold text-cyan-700 bg-cyan-50 px-1.5 py-0.5 rounded border border-cyan-200 mr-1.5">
                               {occupant.grNo || occupant.studentId}
                             </span>
-                            <span className="font-bold text-slate-900">{occupant.fullName}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsScheduleModalOpen(false);
+                                openStudentProfile(occupant);
+                              }}
+                              className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                              title={`View full profile for ${occupant.fullName}`}
+                            >
+                              {occupant.fullName}
+                            </button>
                             <span className="text-slate-400 ml-1.5">({occupant.courseName})</span>
                           </div>
                           <button

@@ -59,9 +59,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
     deleteFeePayment,
     clearAllFeeHistoryAndResetBalances,
     resetAllStudentsAndFees,
+    openStudentProfile,
   } = useInstitute();
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
+
+  const handleOpenStudentProfile = (studentOrId: typeof students[0] | string, fallbackName?: string) => {
+    const opened = openStudentProfile(studentOrId, fallbackName);
+    if (!opened) {
+      showToast(`Student profile for "${fallbackName || studentOrId}" is no longer in the directory.`, 'info');
+    }
+  };
   const [isClearFeesModalOpen, setIsClearFeesModalOpen] = React.useState(false);
   const [isResetAllModalOpen, setIsResetAllModalOpen] = React.useState(false);
   const [dashboardReminderStudent, setDashboardReminderStudent] = React.useState<typeof students[0] | null>(null);
@@ -335,10 +343,22 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] font-black text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStudentProfile(s)}
+                      className="font-mono text-[10px] font-black text-amber-800 bg-amber-50 hover:bg-amber-600 hover:text-white px-1.5 py-0.5 rounded border border-amber-200 transition cursor-pointer"
+                      title={`View full profile for ${s.fullName}`}
+                    >
                       {s.grNo || s.studentId}
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 truncate">{s.fullName}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStudentProfile(s)}
+                      className="font-bold text-xs text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 truncate text-left transition cursor-pointer"
+                      title={`View full profile for ${s.fullName}`}
+                    >
+                      {s.fullName}
+                    </button>
                   </div>
                   <div className="text-[11px] text-slate-600 mt-0.5 truncate">
                     {batchName} • {s.courseName}
@@ -404,10 +424,22 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] font-black text-cyan-800 bg-cyan-50 px-1.5 py-0.5 rounded border border-cyan-200">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStudentProfile(s)}
+                      className="font-mono text-[10px] font-black text-cyan-800 bg-cyan-50 hover:bg-cyan-600 hover:text-white px-1.5 py-0.5 rounded border border-cyan-200 transition cursor-pointer"
+                      title={`View full profile for ${s.fullName}`}
+                    >
                       {s.grNo || s.studentId}
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 truncate">{s.fullName}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStudentProfile(s)}
+                      className="font-bold text-xs text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 truncate text-left transition cursor-pointer"
+                      title={`View full profile for ${s.fullName}`}
+                    >
+                      {s.fullName}
+                    </button>
                   </div>
                   <div className="text-[11px] text-slate-600 mt-0.5 truncate">
                     {s.courseName} {s.batchName ? `• ${s.batchName}` : ''}
@@ -839,7 +871,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
               recentStudents.map((s) => (
                 <div key={s.id} className="py-3 flex items-center justify-between text-xs">
                   <div>
-                    <div className="font-bold text-slate-900">{s.fullName}</div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStudentProfile(s)}
+                      className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 text-left transition cursor-pointer"
+                      title={`View full profile for ${s.fullName}`}
+                    >
+                      {s.fullName}
+                    </button>
                     <div className="text-[11px] text-slate-500">
                       {s.studentId} • {s.courseName}
                     </div>
@@ -893,7 +932,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
               recentPayments.map((p) => (
                 <div key={p.id} className="py-3 flex items-center justify-between text-xs">
                   <div>
-                    <div className="font-bold text-slate-900">{p.studentName}</div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStudentProfile(p.studentId, p.studentName)}
+                      className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 text-left transition cursor-pointer"
+                      title={`View full profile for ${p.studentName}`}
+                    >
+                      {p.studentName}
+                    </button>
                     <div className="text-[11px] text-slate-500">
                       {p.receiptNo} • {p.paymentMethod.toUpperCase()}
                     </div>
@@ -955,11 +1001,23 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
                 <div key={s.id} className="py-3 flex items-center justify-between text-xs gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px] font-bold text-cyan-800">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStudentProfile(s)}
+                        className="font-mono text-[10px] font-bold text-cyan-800 hover:text-cyan-600 hover:underline transition cursor-pointer"
+                        title={`View full profile for ${s.fullName}`}
+                      >
                         {s.grNo || s.studentId}
-                      </span>
+                      </button>
                       <span className="text-slate-300">·</span>
-                      <span className="font-bold text-slate-900 truncate">{s.fullName}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStudentProfile(s)}
+                        className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 truncate text-left transition cursor-pointer"
+                        title={`View full profile for ${s.fullName}`}
+                      >
+                        {s.fullName}
+                      </button>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {s.courseName} · Phone: {s.mobile}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Users,
   Search,
@@ -41,7 +41,6 @@ import { exportToCSV } from '../utils/csvExport';
 import { useToast } from '../components/ui/Toast';
 import { Modal } from '../components/ui/Modal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
-import { StudentProfile } from './StudentProfile';
 import { FeeReminderModal } from '../components/fees/FeeReminderModal';
 import {
   parseStudentsCsvData,
@@ -63,12 +62,14 @@ export const Students: React.FC = () => {
     permanentDeleteStudent,
     clearAllFeeHistoryAndResetBalances,
     resetAllStudentsAndFees,
+    openStudentProfile,
+    editStudentFromProfileTarget,
+    setEditStudentFromProfileTarget,
   } = useInstitute();
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
 
-  // Selected student for Profile View
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [returnToProfileId, setReturnToProfileId] = useState<string | null>(null);
   const [isResetFeesConfirmOpen, setIsResetFeesConfirmOpen] = useState(false);
   const [isResetAllConfirmOpen, setIsResetAllConfirmOpen] = useState(false);
 
@@ -286,6 +287,23 @@ export const Students: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  useEffect(() => {
+    if (editStudentFromProfileTarget) {
+      setReturnToProfileId(editStudentFromProfileTarget.id);
+      handleOpenEditModal(editStudentFromProfileTarget);
+      setEditStudentFromProfileTarget(null);
+    }
+  }, [editStudentFromProfileTarget]);
+
+  const handleCloseEditOrAddModal = () => {
+    setIsModalOpen(false);
+    if (returnToProfileId) {
+      const targetId = returnToProfileId;
+      setReturnToProfileId(null);
+      openStudentProfile(targetId);
+    }
+  };
+
   const handleToggleCourseSelection = (targetCourseId: string) => {
     setFormData((prev) => {
       const exists = prev.courseIds.includes(targetCourseId);
@@ -452,7 +470,7 @@ export const Students: React.FC = () => {
         });
         showToast(`New student "${formData.fullName}" (GR.No: ${formData.grNo.trim()}) admitted!`, 'success');
       }
-      setIsModalOpen(false);
+      handleCloseEditOrAddModal();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error saving student record.';
       showToast(msg, 'error');
@@ -578,21 +596,9 @@ export const Students: React.FC = () => {
     }
   };
 
-  const liveSelectedStudent = selectedStudent
-    ? students.find((s) => s.id === selectedStudent.id) || selectedStudent
-    : null;
-
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      {liveSelectedStudent ? (
-        <StudentProfile
-          student={liveSelectedStudent}
-          onBack={() => setSelectedStudent(null)}
-          onEdit={(st) => handleOpenEditModal(st)}
-        />
-      ) : (
-        <>
-          {/* Page Header */}
+      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
@@ -814,7 +820,7 @@ export const Students: React.FC = () => {
                   return (
                     <tr
                       key={s.id}
-                      onClick={() => setSelectedStudent(s)}
+                      onClick={() => openStudentProfile(s)}
                       className="hover:bg-cyan-50/40 transition cursor-pointer group"
                       title={`Click to view complete student dossier for ${s.fullName}`}
                     >
@@ -1057,7 +1063,7 @@ export const Students: React.FC = () => {
                       >
                         <div className="flex items-center justify-end gap-1">
                           <button
-                            onClick={() => setSelectedStudent(s)}
+                            onClick={() => openStudentProfile(s)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-600 hover:bg-cyan-50 transition cursor-pointer"
                             title="View Full Student Profile"
                           >
@@ -1123,13 +1129,10 @@ export const Students: React.FC = () => {
           </div>
         </div>
       </div>
-        </>
-      )}
-
       {/* Add / Edit Student Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={handleCloseEditOrAddModal}
         title={editingStudent ? `Edit Student: ${editingStudent.fullName}` : 'New Student Admission'}
         subtitle="Enter Student GR.No, Admission Date, 1-hour batch slot, workstation, and fee details."
         maxWidth="2xl"

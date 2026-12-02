@@ -45,9 +45,17 @@ export const FeeManagement: React.FC = () => {
     deleteFeePayment,
     clearAllFeeHistoryAndResetBalances,
     resetAllStudentsAndFees,
+    openStudentProfile,
   } = useInstitute();
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
+
+  const handleOpenStudentProfile = (studentOrId: typeof students[0] | string, fallbackName?: string) => {
+    const opened = openStudentProfile(studentOrId, fallbackName);
+    if (!opened) {
+      showToast(`Student profile for "${fallbackName || studentOrId}" is no longer in the directory.`, 'info');
+    }
+  };
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterMode, setFilterMode] = useState<string>('all');
@@ -78,24 +86,31 @@ export const FeeManagement: React.FC = () => {
     (s) => s.studentId === selectedStudentId || s.grNo === selectedStudentId
   );
 
-  // Filter students inside Record Payment modal by Name, GR.No, or Batch Time
+  // Filter active/non-cancelled students inside Record Payment modal by Name, GR.No, or Batch Time
+  const feeEligibleStudents = useMemo(
+    () => students.filter((s) => s.status !== 'cancelled'),
+    [students]
+  );
+
   const modalFilteredStudents = useMemo(() => {
     const q = modalStudentSearch.toLowerCase().trim();
-    if (!q) return students;
-    return students.filter((s) => {
+    if (!q) return feeEligibleStudents;
+    return feeEligibleStudents.filter((s) => {
       const gr = (s.grNo || s.studentId || '').toLowerCase();
       const name = s.fullName.toLowerCase();
       const batch = (s.batchName || '').toLowerCase();
       const mobile = s.mobile.toLowerCase();
       return gr.includes(q) || name.includes(q) || batch.includes(q) || mobile.includes(q);
     });
-  }, [students, modalStudentSearch]);
+  }, [feeEligibleStudents, modalStudentSearch]);
 
   const handleOpenRecordModal = (studentId = '') => {
     setModalStudentSearch('');
-    const targetId = studentId || students[0]?.studentId || '';
+    const targetId = studentId || feeEligibleStudents[0]?.studentId || '';
     setSelectedStudentId(targetId);
-    const firstStudent = students.find((s) => s.studentId === targetId || s.grNo === targetId);
+    const firstStudent = feeEligibleStudents.find(
+      (s) => s.studentId === targetId || s.grNo === targetId
+    );
     setPaymentAmount(firstStudent?.outstandingBalance || 1000);
     setPaymentMethod('upi');
     setTransactionRef('');
@@ -235,6 +250,7 @@ export const FeeManagement: React.FC = () => {
     const q = searchTerm.toLowerCase().trim();
     return students
       .filter((s) => {
+        if (s.status === 'cancelled') return false;
         if (!q) return s.outstandingBalance > 0;
         const gr = (s.grNo || s.studentId || '').toLowerCase();
         const name = s.fullName.toLowerCase();
@@ -251,7 +267,9 @@ export const FeeManagement: React.FC = () => {
 
   // Overall Financial Totals
   const totalCollected = payments.filter((p) => !p.isReversal).reduce((acc, p) => acc + p.amount, 0);
-  const totalOutstanding = students.reduce((acc, s) => acc + (s.outstandingBalance || 0), 0);
+  const totalOutstanding = students
+    .filter((s) => s.status !== 'cancelled')
+    .reduce((acc, s) => acc + (s.outstandingBalance || 0), 0);
 
   const handleExportCSV = () => {
     const headers = [
@@ -509,12 +527,22 @@ export const FeeManagement: React.FC = () => {
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.2 rounded bg-cyan-100 text-cyan-900 font-mono text-[10px] font-black">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStudentProfile(st)}
+                        className="px-1.5 py-0.2 rounded bg-cyan-100 hover:bg-cyan-600 text-cyan-900 hover:text-white font-mono text-[10px] font-black transition cursor-pointer"
+                        title={`View full profile for ${st.fullName}`}
+                      >
                         {st.grNo || st.studentId}
-                      </span>
-                      <span className="font-bold text-slate-900 text-xs truncate">
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStudentProfile(st)}
+                        className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 text-xs truncate text-left transition cursor-pointer"
+                        title={`View full profile for ${st.fullName}`}
+                      >
                         {st.fullName}
-                      </span>
+                      </button>
                     </div>
                     <div className="text-[10px] text-slate-500 truncate mt-0.5">
                       {st.batchName || st.courseName} • {st.mobile}
@@ -598,8 +626,19 @@ export const FeeManagement: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-slate-600">{formatDate(p.paymentDate)}</td>
                     <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900">{p.studentName}</div>
-                      <div className="text-[11px] text-slate-400 font-mono">{p.studentId}</div>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStudentProfile(p.studentId, p.studentName)}
+                        className="text-left group cursor-pointer"
+                        title={`View full profile for ${p.studentName}`}
+                      >
+                        <div className="font-bold text-slate-900 group-hover:text-cyan-700 group-hover:underline underline-offset-2 transition">
+                          {p.studentName}
+                        </div>
+                        <div className="text-[11px] text-slate-400 group-hover:text-cyan-600 font-mono transition">
+                          {p.studentId}
+                        </div>
+                      </button>
                     </td>
                     <td className="py-3 px-4 font-black text-emerald-600 text-sm">
                       {formatINR(p.amount)}
@@ -687,7 +726,7 @@ export const FeeManagement: React.FC = () => {
                   setModalStudentSearch(val);
                   const q = val.toLowerCase().trim();
                   if (q) {
-                    const firstMatch = students.find(
+                    const firstMatch = feeEligibleStudents.find(
                       (s) =>
                         (s.grNo || s.studentId).toLowerCase().includes(q) ||
                         s.fullName.toLowerCase().includes(q) ||
@@ -857,15 +896,35 @@ export const FeeManagement: React.FC = () => {
               </div>
               <div>
                 <span className="text-slate-400">Student Name:</span>
-                <span className="font-bold text-slate-900 ml-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = selectedReceiptForPrint.studentId;
+                    const targetName = selectedReceiptForPrint.studentName;
+                    setSelectedReceiptForPrint(null);
+                    handleOpenStudentProfile(targetId, targetName);
+                  }}
+                  className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 ml-2 cursor-pointer transition"
+                  title={`View full profile for ${selectedReceiptForPrint.studentName}`}
+                >
                   {selectedReceiptForPrint.studentName}
-                </span>
+                </button>
               </div>
               <div className="text-right">
                 <span className="text-slate-400">Student ID:</span>
-                <span className="font-mono font-bold text-slate-900 ml-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = selectedReceiptForPrint.studentId;
+                    const targetName = selectedReceiptForPrint.studentName;
+                    setSelectedReceiptForPrint(null);
+                    handleOpenStudentProfile(targetId, targetName);
+                  }}
+                  className="font-mono font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 ml-2 cursor-pointer transition"
+                  title={`View full profile for ${selectedReceiptForPrint.studentName}`}
+                >
                   {selectedReceiptForPrint.studentId}
-                </span>
+                </button>
               </div>
             </div>
 

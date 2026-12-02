@@ -50,12 +50,14 @@ interface StudentProfileProps {
   student: Student;
   onBack: () => void;
   onEdit: (student: Student) => void;
+  backLabel?: string;
 }
 
 export const StudentProfile: React.FC<StudentProfileProps> = ({
   student,
   onBack,
   onEdit,
+  backLabel = 'Back to Student Directory',
 }) => {
   const {
     courses,
@@ -284,7 +286,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
           className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:text-slate-950 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 text-cyan-600" />
-          Back to Student Directory
+          {backLabel}
         </button>
 
         <div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { InstituteProvider } from './context/InstituteContext';
+import { InstituteProvider, useInstitute } from './context/InstituteContext';
 import { ToastProvider } from './components/ui/Toast';
 import { Header } from './components/layout/Header';
 import { Sidebar, NavTab } from './components/layout/Sidebar';
@@ -9,6 +9,7 @@ import { FirstAdminSetup } from './pages/FirstAdminSetup';
 import { Dashboard } from './pages/Dashboard';
 import { Enquiries } from './pages/Enquiries';
 import { Students } from './pages/Students';
+import { StudentProfile } from './pages/StudentProfile';
 import { Batches } from './pages/Batches';
 import { Attendance } from './pages/Attendance';
 import { FeeManagement } from './pages/FeeManagement';
@@ -47,8 +48,125 @@ function useOnlineStatus() {
 
 const ADMIN_ONLY_TABS: NavTab[] = ['staff', 'audit', 'settings'];
 
+const TAB_BACK_LABELS: Partial<Record<NavTab, string>> = {
+  dashboard: 'Back to Dashboard',
+  enquiries: 'Back to Enquiries',
+  students: 'Back to Student Directory',
+  batches: 'Back to Batches & Timetable',
+  attendance: 'Back to Attendance',
+  fees: 'Back to Fees & Receipts',
+  seats: 'Back to Workstation Layout',
+  courses: 'Back to Courses',
+  reports: 'Back to Reports',
+  staff: 'Back to Staff Management',
+  ai: 'Back to Assistant',
+  google: 'Back to Google Integrations',
+  audit: 'Back to Audit Logs',
+  settings: 'Back to Institute Settings',
+  backup: 'Back to Help & Backup',
+};
+
+const AuthenticatedAppContent: React.FC<{
+  currentTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  isMobileOpen: boolean;
+  setIsMobileOpen: (open: boolean) => void;
+  isOnline: boolean;
+}> = ({ currentTab, onSelectTab, isMobileOpen, setIsMobileOpen, isOnline }) => {
+  const { userProfile, isAdmin, activeStaffDuty } = useAuth();
+  const {
+    students,
+    profileStudentDocId,
+    closeStudentProfile,
+    setEditStudentFromProfileTarget,
+  } = useInstitute();
+
+  const liveProfileStudent = profileStudentDocId
+    ? students.find((s) => s.id === profileStudentDocId) || null
+    : null;
+
+  const handleTabChange = (tab: NavTab) => {
+    closeStudentProfile();
+    onSelectTab(tab);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex flex-col antialiased font-sans text-slate-900">
+      {/* Staff Duty Verification Modal */}
+      <StaffDutyModal canCloseWithoutSelect={Boolean(activeStaffDuty)} />
+
+      {/* Offline Warning Banner */}
+      {!isOnline && (
+        <div className="bg-amber-600 text-white text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 sticky top-0 z-50">
+          <WifiOff className="w-3.5 h-3.5" />
+          <span>Working in Offline Mode. Firestore local cache active.</span>
+        </div>
+      )}
+
+      <div className="flex flex-1">
+        {/* Sidebar */}
+        <Sidebar
+          currentTab={currentTab}
+          setCurrentTab={handleTabChange}
+          isMobileOpen={isMobileOpen}
+          setIsMobileOpen={setIsMobileOpen}
+        />
+
+        {/* Main Area */}
+        <div className="flex-1 flex flex-col min-w-0 md:pl-64">
+          <Header
+            currentTab={currentTab}
+            setCurrentTab={handleTabChange}
+            setIsMobileOpen={setIsMobileOpen}
+          />
+
+          <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto pb-16">
+            {liveProfileStudent && (
+              <div className="space-y-6 animate-in fade-in duration-300">
+                <StudentProfile
+                  student={liveProfileStudent}
+                  backLabel={TAB_BACK_LABELS[currentTab] || 'Back'}
+                  onBack={closeStudentProfile}
+                  onEdit={(st) => {
+                    setEditStudentFromProfileTarget(st);
+                    closeStudentProfile();
+                    onSelectTab('students');
+                  }}
+                />
+              </div>
+            )}
+
+            <div className={liveProfileStudent ? 'hidden print:hidden' : ''}>
+              {currentTab === 'dashboard' && (
+                <Dashboard
+                  onNavigate={(tab) => handleTabChange(tab)}
+                  onOpenAddStudent={() => handleTabChange('students')}
+                />
+              )}
+              {currentTab === 'enquiries' && <Enquiries />}
+              {currentTab === 'students' && <Students />}
+              {currentTab === 'batches' && <Batches />}
+              {currentTab === 'attendance' && <Attendance />}
+              {currentTab === 'fees' && <FeeManagement />}
+              {currentTab === 'seats' && <SeatManagement />}
+              {currentTab === 'courses' && <Courses />}
+              {currentTab === 'reports' && <Reports />}
+              {currentTab === 'staff' && isAdmin && userProfile?.role === 'admin' && <StaffManagement />}
+              {currentTab === 'ai' && <AIAssistant />}
+              {currentTab === 'google' && <GoogleIntegrations />}
+              {currentTab === 'audit' && isAdmin && userProfile?.role === 'admin' && <AuditLogs />}
+              {currentTab === 'settings' && isAdmin && userProfile?.role === 'admin' && <InstituteSettings />}
+              {currentTab === 'backup' && <HelpBackup />}
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const MainAppContent: React.FC = () => {
-  const { currentUser, userProfile, isAdmin, activeStaffDuty, loading } = useAuth();
+  const { currentUser, userProfile, isAdmin, loading } = useAuth();
   const [currentTab, setCurrentTab] = useState<NavTab>('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [showFirstAdminView, setShowFirstAdminView] = useState(false);
@@ -101,60 +219,13 @@ const MainAppContent: React.FC = () => {
 
   return (
     <InstituteProvider>
-      <div className="min-h-screen bg-slate-100 flex flex-col antialiased font-sans text-slate-900">
-        {/* Staff Duty Verification Modal */}
-        <StaffDutyModal canCloseWithoutSelect={Boolean(activeStaffDuty)} />
-
-        {/* Offline Warning Banner */}
-        {!isOnline && (
-          <div className="bg-amber-600 text-white text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 sticky top-0 z-50">
-            <WifiOff className="w-3.5 h-3.5" />
-            <span>Working in Offline Mode. Firestore local cache active.</span>
-          </div>
-        )}
-
-        <div className="flex flex-1">
-          {/* Sidebar */}
-          <Sidebar
-            currentTab={currentTab}
-            setCurrentTab={handleSelectTab}
-            isMobileOpen={isMobileOpen}
-            setIsMobileOpen={setIsMobileOpen}
-          />
-
-          {/* Main Area */}
-          <div className="flex-1 flex flex-col min-w-0 md:pl-64">
-            <Header
-              currentTab={currentTab}
-              setCurrentTab={handleSelectTab}
-              setIsMobileOpen={setIsMobileOpen}
-            />
-
-            <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto pb-16">
-              {currentTab === 'dashboard' && (
-                <Dashboard
-                  onNavigate={(tab) => handleSelectTab(tab)}
-                  onOpenAddStudent={() => handleSelectTab('students')}
-                />
-              )}
-              {currentTab === 'enquiries' && <Enquiries />}
-              {currentTab === 'students' && <Students />}
-              {currentTab === 'batches' && <Batches />}
-              {currentTab === 'attendance' && <Attendance />}
-              {currentTab === 'fees' && <FeeManagement />}
-              {currentTab === 'seats' && <SeatManagement />}
-              {currentTab === 'courses' && <Courses />}
-              {currentTab === 'reports' && <Reports />}
-              {currentTab === 'staff' && isAdmin && userProfile?.role === 'admin' && <StaffManagement />}
-              {currentTab === 'ai' && <AIAssistant />}
-              {currentTab === 'google' && <GoogleIntegrations />}
-              {currentTab === 'audit' && isAdmin && userProfile?.role === 'admin' && <AuditLogs />}
-              {currentTab === 'settings' && isAdmin && userProfile?.role === 'admin' && <InstituteSettings />}
-              {currentTab === 'backup' && <HelpBackup />}
-            </main>
-          </div>
-        </div>
-      </div>
+      <AuthenticatedAppContent
+        currentTab={currentTab}
+        onSelectTab={handleSelectTab}
+        isMobileOpen={isMobileOpen}
+        setIsMobileOpen={setIsMobileOpen}
+        isOnline={isOnline}
+      />
     </InstituteProvider>
   );
 };

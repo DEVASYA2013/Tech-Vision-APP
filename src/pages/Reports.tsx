@@ -34,9 +34,15 @@ type ReportType =
   | 'staff_activity';
 
 export const Reports: React.FC = () => {
-  const { students, courses, batches, seats, payments, attendanceSheets, auditLogs } = useInstitute();
+  const { students, courses, batches, seats, payments, attendanceSheets, auditLogs, openStudentProfile } = useInstitute();
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
+
+  const handleOpenStudentProfile = (studentOrId: typeof students[0] | string, fallbackName?: string) => {
+    if (!openStudentProfile(studentOrId, fallbackName)) {
+      showToast(`Student profile for "${fallbackName || studentOrId}" is no longer in the directory.`, 'info');
+    }
+  };
 
   const [selectedReport, setSelectedReport] = useState<ReportType>('active_students');
   const [dateFilter, setDateFilter] = useState(getTodayDateString());
@@ -199,7 +205,16 @@ export const Reports: React.FC = () => {
                     .map((s) => (
                       <tr key={s.id}>
                         <td className="py-2.5 px-3 font-mono font-bold">{s.studentId}</td>
-                        <td className="py-2.5 px-3 font-bold text-slate-900">{s.fullName}</td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenStudentProfile(s)}
+                            className="text-left hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                            title={`View full profile for ${s.fullName}`}
+                          >
+                            {s.fullName}
+                          </button>
+                        </td>
                         <td className="py-2.5 px-3 text-slate-700">{s.courseName}</td>
                         <td className="py-2.5 px-3 text-slate-600">{s.mobile}</td>
                         <td className="py-2.5 px-3 text-right font-bold text-slate-900">
@@ -230,7 +245,16 @@ export const Reports: React.FC = () => {
                     .map((s) => (
                       <tr key={s.id}>
                         <td className="py-2.5 px-3 font-mono font-bold">{s.studentId}</td>
-                        <td className="py-2.5 px-3 font-bold text-slate-900">{s.fullName}</td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenStudentProfile(s)}
+                            className="text-left hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                            title={`View full profile for ${s.fullName}`}
+                          >
+                            {s.fullName}
+                          </button>
+                        </td>
                         <td className="py-2.5 px-3 text-slate-700">{s.courseName}</td>
                         <td className="py-2.5 px-3 text-slate-600">{s.mobile}</td>
                         <td className="py-2.5 px-3 text-right">{formatINR(s.netPayable)}</td>
@@ -265,7 +289,16 @@ export const Reports: React.FC = () => {
                       <tr key={p.id}>
                         <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{p.receiptNo}</td>
                         <td className="py-2.5 px-3 text-slate-600">{formatDate(p.paymentDate)}</td>
-                        <td className="py-2.5 px-3 font-bold text-slate-900">{p.studentName}</td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenStudentProfile(p.studentId, p.studentName)}
+                            className="text-left hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                            title={`View full profile for ${p.studentName}`}
+                          >
+                            {p.studentName}
+                          </button>
+                        </td>
                         <td className="py-2.5 px-3 uppercase font-semibold">{p.paymentMethod}</td>
                         <td className="py-2.5 px-3 text-slate-500 font-mono text-[11px]">
                           {p.transactionRef || '—'}
@@ -299,7 +332,25 @@ export const Reports: React.FC = () => {
                           {s.status}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-bold">{s.assignedStudentName || '—'}</td>
+                      <td className="py-2.5 px-3 font-bold">
+                        {s.assignedStudentName ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenStudentProfile(
+                                s.assignedStudentId || s.assignedStudentName!,
+                                s.assignedStudentName
+                              )
+                            }
+                            className="text-left hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                            title={`View full profile for ${s.assignedStudentName}`}
+                          >
+                            {s.assignedStudentName}
+                          </button>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
                       <td className="py-2.5 px-3">{s.assignedCourseId || '—'}</td>
                       <td className="py-2.5 px-3 text-slate-500">{s.notes || '—'}</td>
                     </tr>

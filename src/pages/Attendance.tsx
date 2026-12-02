@@ -77,6 +77,7 @@ export const Attendance: React.FC = () => {
     isClassClosedOnDate,
     closeClassesForDate,
     reopenClassesForDate,
+    openStudentProfile,
   } = useInstitute();
   const { showToast } = useToast();
 
@@ -576,10 +577,32 @@ export const Attendance: React.FC = () => {
                       {idx + 1}
                     </td>
                     <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                      {r.studentId}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!openStudentProfile(r.studentId, r.studentName)) {
+                            showToast(`Student profile for "${r.studentName}" is not available.`, 'info');
+                          }
+                        }}
+                        className="hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                        title={`View full profile for ${r.studentName}`}
+                      >
+                        {r.studentId}
+                      </button>
                     </td>
                     <td className="py-3 px-4 font-bold text-slate-900">
-                      {r.studentName}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!openStudentProfile(r.studentId, r.studentName)) {
+                            showToast(`Student profile for "${r.studentName}" is not available.`, 'info');
+                          }
+                        }}
+                        className="text-left hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                        title={`View full profile for ${r.studentName}`}
+                      >
+                        {r.studentName}
+                      </button>
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center justify-center gap-1">

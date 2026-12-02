@@ -40,6 +40,7 @@ export const Enquiries: React.FC = () => {
     updateEnquiry,
     deleteEnquiry,
     convertEnquiryToStudent,
+    openStudentProfile,
   } = useInstitute();
   const { showToast } = useToast();
 
@@ -901,7 +902,22 @@ export const Enquiries: React.FC = () => {
 
                       <td className="py-3.5 px-4">
                         <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                          {enq.fullName}
+                          {enq.convertedStudentId ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!openStudentProfile(enq.convertedStudentId!, enq.fullName)) {
+                                  showToast(`Student profile for "${enq.fullName}" is not in the directory.`, 'info');
+                                }
+                              }}
+                              className="text-left hover:text-cyan-700 hover:underline underline-offset-2 transition cursor-pointer"
+                              title={`View full student profile (${enq.convertedStudentId})`}
+                            >
+                              {enq.fullName}
+                            </button>
+                          ) : (
+                            enq.fullName
+                          )}
                           {enq.isDemo && (
                             <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-bold">
                               DEMO
@@ -999,9 +1015,18 @@ export const Enquiries: React.FC = () => {
                       <td className="py-3.5 px-4">
                         <div>{statusBadge(enq.status)}</div>
                         {enq.convertedStudentId && (
-                          <div className="text-[10px] font-mono text-emerald-700 font-bold mt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!openStudentProfile(enq.convertedStudentId!, enq.fullName)) {
+                                showToast(`Student profile for "${enq.fullName}" is not in the directory.`, 'info');
+                              }
+                            }}
+                            className="text-[10px] font-mono text-emerald-700 hover:text-cyan-700 hover:underline font-bold mt-1 block cursor-pointer transition"
+                            title={`View full student profile for ${enq.fullName}`}
+                          >
                             ID: {enq.convertedStudentId}
-                          </div>
+                          </button>
                         )}
                       </td>
 

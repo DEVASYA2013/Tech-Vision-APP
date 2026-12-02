@@ -117,6 +117,12 @@ interface InstituteContextType {
   getEffectiveStaffName: () => string;
   loadDemoData: () => Promise<void>;
   clearDemoData: () => Promise<void>;
+  profileStudentDocId: string | null;
+  editStudentFromProfileTarget: Student | null;
+  setEditStudentFromProfileTarget: (student: Student | null) => void;
+  findStudentForProfile: (studentOrId: Student | string, fallbackName?: string) => Student | undefined;
+  openStudentProfile: (studentOrId: Student | string, fallbackName?: string) => boolean;
+  closeStudentProfile: () => void;
 }
 
 export const TECH_VISION_14_SEATS: Omit<ComputerSeat, 'id'>[] = [
@@ -186,8 +192,53 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [notifications, setNotifications] = useState<InstituteNotification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [profileStudentDocId, setProfileStudentDocId] = useState<string | null>(null);
+  const [editStudentFromProfileTarget, setEditStudentFromProfileTarget] = useState<Student | null>(null);
   const isSyncingSeatsRef = useRef(false);
   const hasAutoResetRef = useRef(false);
+
+  const findStudentForProfile = (
+    studentOrId: Student | string,
+    fallbackName?: string
+  ): Student | undefined => {
+    if (typeof studentOrId !== 'string') {
+      return students.find((s) => s.id === studentOrId.id) || studentOrId;
+    }
+    const raw = (studentOrId || '').trim();
+    const norm = raw.toLowerCase();
+    if (norm) {
+      const byDocId = students.find((s) => s.id === raw);
+      if (byDocId) return byDocId;
+      const byStudentOrGr = students.find(
+        (s) =>
+          (s.studentId || '').trim().toLowerCase() === norm ||
+          (s.grNo || '').trim().toLowerCase() === norm
+      );
+      if (byStudentOrGr) return byStudentOrGr;
+    }
+    const nameNorm = (fallbackName || '').trim().toLowerCase();
+    if (nameNorm) {
+      return students.find((s) => (s.fullName || '').trim().toLowerCase() === nameNorm);
+    }
+    return undefined;
+  };
+
+  const openStudentProfile = (
+    studentOrId: Student | string,
+    fallbackName?: string
+  ): boolean => {
+    const found = findStudentForProfile(studentOrId, fallbackName);
+    if (!found) return false;
+    setProfileStudentDocId(found.id);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    return true;
+  };
+
+  const closeStudentProfile = () => {
+    setProfileStudentDocId(null);
+  };
 
   // Determine the active actor name (Diya Patel, Jinal Prajapati, or Admin)
   const getEffectiveStaffName = (): string => {
@@ -2218,6 +2269,12 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         getEffectiveStaffName,
         loadDemoData,
         clearDemoData,
+        profileStudentDocId,
+        editStudentFromProfileTarget,
+        setEditStudentFromProfileTarget,
+        findStudentForProfile,
+        openStudentProfile,
+        closeStudentProfile,
       }}
     >
       {children}
