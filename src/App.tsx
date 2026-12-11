@@ -10,6 +10,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Enquiries } from './pages/Enquiries';
 import { Students } from './pages/Students';
 import { StudentProfile } from './pages/StudentProfile';
+import { Birthdays } from './pages/Birthdays';
 import { Batches } from './pages/Batches';
 import { Attendance } from './pages/Attendance';
 import { FeeManagement } from './pages/FeeManagement';
@@ -52,6 +53,7 @@ const TAB_BACK_LABELS: Partial<Record<NavTab, string>> = {
   dashboard: 'Back to Dashboard',
   enquiries: 'Back to Enquiries',
   students: 'Back to Student Directory',
+  birthdays: 'Back to Birthday Reminders',
   batches: 'Back to Batches & Timetable',
   attendance: 'Back to Attendance',
   fees: 'Back to Fees & Receipts',
@@ -145,6 +147,7 @@ const AuthenticatedAppContent: React.FC<{
               )}
               {currentTab === 'enquiries' && <Enquiries />}
               {currentTab === 'students' && <Students />}
+              {currentTab === 'birthdays' && <Birthdays />}
               {currentTab === 'batches' && <Batches />}
               {currentTab === 'attendance' && <Attendance />}
               {currentTab === 'fees' && <FeeManagement />}

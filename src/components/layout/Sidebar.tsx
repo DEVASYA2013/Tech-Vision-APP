@@ -21,15 +21,18 @@ import {
   X,
   Globe,
   ExternalLink,
+  Cake,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useInstitute } from '../../context/InstituteContext';
 import { useToast } from '../ui/Toast';
+import { categorizeStudentBirthdays } from '../../utils/birthdayHelpers';
 
 export type NavTab =
   | 'dashboard'
   | 'enquiries'
   | 'students'
+  | 'birthdays'
   | 'batches'
   | 'attendance'
   | 'fees'
@@ -69,6 +72,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const openEnquiriesCount = enquiries.filter(
     (e) => e.status === 'new' || e.status === 'follow_up' || e.status === 'demo_scheduled'
   ).length;
+  const activeStudentsForBirthdays = students.filter((s) => s.status === 'active');
+  const birthdayCounts = categorizeStudentBirthdays(activeStudentsForBirthdays);
+  const urgentBirthdayCount =
+    birthdayCounts.todayBirthdays.length + birthdayCounts.soonBirthdays.length;
 
   const handleLoadDemo = async () => {
     try {
@@ -92,6 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'dashboard' as NavTab, label: 'Dashboard', icon: LayoutDashboard, role: 'all' },
     { id: 'enquiries' as NavTab, label: 'Enquiries & Form', icon: ClipboardList, role: 'all' },
     { id: 'students' as NavTab, label: 'Student Directory', icon: Users, role: 'all' },
+    { id: 'birthdays' as NavTab, label: 'Birthday', icon: Cake, role: 'all' },
     { id: 'batches' as NavTab, label: 'Batches & Timetable', icon: GraduationCap, role: 'all' },
     { id: 'attendance' as NavTab, label: 'Daily Attendance', icon: CalendarCheck, role: 'all' },
     { id: 'fees' as NavTab, label: 'Fees & Receipts', icon: CreditCard, role: 'all' },
@@ -227,6 +235,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {item.id === 'enquiries' && openEnquiriesCount > 0 && (
                   <span className="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
                     {openEnquiriesCount}
+                  </span>
+                )}
+                {item.id === 'birthdays' && urgentBirthdayCount > 0 && (
+                  <span
+                    className={`ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
+                      birthdayCounts.todayBirthdays.length > 0
+                        ? 'bg-rose-500/25 text-rose-200 border-rose-400/50'
+                        : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    }`}
+                  >
+                    {urgentBirthdayCount}
                   </span>
                 )}
                 {item.id === 'ai' && (

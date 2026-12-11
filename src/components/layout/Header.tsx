@@ -42,6 +42,7 @@ export const Header: React.FC<HeaderProps> = ({
     dashboard: 'Institute Dashboard',
     enquiries: 'Student Course Enquiries & Admission Form',
     students: 'Student Management & Admissions',
+    birthdays: 'Student Birthdays & 15-Day Reminders',
     batches: 'Class Batches & Timetable',
     attendance: 'Daily Student Attendance',
     fees: 'Fee Management & Payment Receipts',
