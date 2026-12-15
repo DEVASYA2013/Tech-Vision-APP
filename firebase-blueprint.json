@@ -128,7 +128,12 @@
         "remarks": { "type": "string", "maxLength": 500 },
         "isReversal": { "type": "boolean" },
         "reversalReason": { "type": "string", "maxLength": 500 },
-        "createdAt": { "type": "string" }
+        "receiptSentViaWhatsapp": { "type": "boolean" },
+        "receiptSentAt": { "type": "string", "maxLength": 64 },
+        "receiptSentBy": { "type": "string", "maxLength": 128 },
+        "receiptSentCount": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
       },
       "required": ["paymentId", "receiptNo", "studentId", "amount", "paymentMethod", "paymentDate"]
     },

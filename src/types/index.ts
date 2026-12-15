@@ -131,7 +131,12 @@ export interface FeePayment {
   remarks?: string;
   isReversal?: boolean;
   reversalReason?: string;
+  receiptSentViaWhatsapp?: boolean;
+  receiptSentAt?: string;
+  receiptSentBy?: string;
+  receiptSentCount?: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type SeatStatus = 'available' | 'occupied' | 'inactive' | 'maintenance';

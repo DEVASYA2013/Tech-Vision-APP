@@ -88,6 +88,7 @@ interface InstituteContextType {
     transactionRef?: string,
     remarks?: string
   ) => Promise<FeePayment>;
+  markFeeReceiptSent: (paymentId: string) => Promise<void>;
   reverseFeePayment: (paymentId: string, studentId: string, amount: number, reason: string) => Promise<void>;
   deleteFeePayment: (paymentId: string) => Promise<void>;
   clearAllFeeHistoryAndResetBalances: () => Promise<void>;
@@ -944,6 +945,8 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           recordedByStaffName: getEffectiveStaffName(),
           remarks: 'Admission Fee Payment',
           isReversal: false,
+          receiptSentViaWhatsapp: false,
+          receiptSentCount: 0,
           createdAt: now,
         };
         await addDoc(collection(db, 'feePayments'), initialReceipt);
@@ -1279,6 +1282,8 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         recordedByStaffName: userProfile?.displayName || 'Authorized Staff',
         remarks: `Admission fee upon conversion from Enquiry ${enq.enquiryId}`,
         isReversal: false,
+        receiptSentViaWhatsapp: false,
+        receiptSentCount: 0,
         createdAt: now,
       };
       await addDoc(collection(db, 'feePayments'), newPayment);
@@ -1410,6 +1415,8 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       recordedByStaffName: getEffectiveStaffName(),
       remarks,
       isReversal: false,
+      receiptSentViaWhatsapp: false,
+      receiptSentCount: 0,
       createdAt: now,
     };
 
@@ -1439,6 +1446,49 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return { id: docRef.id, ...newPayment };
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'feePayments');
+    }
+  };
+
+  // Mark a fee receipt as sent via WhatsApp to the student's mobile number
+  const markFeeReceiptSent = async (paymentId: string): Promise<void> => {
+    try {
+      const targetPayment = payments.find(p => p.id === paymentId || p.paymentId === paymentId);
+      const docId = targetPayment ? targetPayment.id : paymentId;
+      const now = new Date().toISOString();
+      const staffName = getEffectiveStaffName().slice(0, 128);
+      const nextCount = (targetPayment?.receiptSentCount || 0) + 1;
+
+      setPayments(prev =>
+        prev.map(p =>
+          p.id === docId || p.paymentId === paymentId
+            ? {
+                ...p,
+                receiptSentViaWhatsapp: true,
+                receiptSentAt: now,
+                receiptSentBy: staffName,
+                receiptSentCount: nextCount,
+                updatedAt: now,
+              }
+            : p
+        )
+      );
+
+      await updateDoc(doc(db, 'feePayments', docId), {
+        receiptSentViaWhatsapp: true,
+        receiptSentAt: now,
+        receiptSentBy: staffName,
+        receiptSentCount: nextCount,
+        updatedAt: now,
+      });
+
+      await logAudit(
+        'FEE_RECEIPT_WHATSAPP_SENT',
+        'FeePayment',
+        targetPayment?.receiptNo || docId,
+        `Sent fee receipt ${targetPayment?.receiptNo || docId} (${targetPayment?.studentName || 'Student'}) via WhatsApp by ${staffName}`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `feePayments/${paymentId}`);
     }
   };
 
@@ -2251,6 +2301,7 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         updateBatch,
         deleteBatch,
         recordFeePayment,
+        markFeeReceiptSent,
         reverseFeePayment,
         deleteFeePayment,
         clearAllFeeHistoryAndResetBalances,

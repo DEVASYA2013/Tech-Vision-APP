@@ -25,6 +25,7 @@ import {
   BellRing,
   Phone,
   Share2,
+  MessageCircle,
 } from 'lucide-react';
 import { useInstitute } from '../context/InstituteContext';
 import { useAuth } from '../context/AuthContext';
@@ -35,6 +36,7 @@ import {
   getCurrentMonthName,
   getStudentFeeReminderInfo,
 } from '../utils/formatters';
+import { findStudentForPayment, buildFeeReceiptWhatsAppUrl } from '../utils/receiptWhatsapp';
 import { NavTab } from '../components/layout/Sidebar';
 import { useToast } from '../components/ui/Toast';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -56,6 +58,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
     attendanceSheets,
     auditLogs,
     isClassClosedOnDate,
+    markFeeReceiptSent,
     deleteFeePayment,
     clearAllFeeHistoryAndResetBalances,
     resetAllStudentsAndFees,
@@ -929,41 +932,115 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
                 No fee payments recorded yet.
               </div>
             ) : (
-              recentPayments.map((p) => (
-                <div key={p.id} className="py-3 flex items-center justify-between text-xs">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenStudentProfile(p.studentId, p.studentName)}
-                      className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 text-left transition cursor-pointer"
-                      title={`View full profile for ${p.studentName}`}
-                    >
-                      {p.studentName}
-                    </button>
-                    <div className="text-[11px] text-slate-500">
-                      {p.receiptNo} • {p.paymentMethod.toUpperCase()}
+              recentPayments.map((p) => {
+                const linkedStudent = findStudentForPayment(p, students);
+                const waReceiptUrl = buildFeeReceiptWhatsAppUrl(p, linkedStudent, settings);
+                return (
+                  <div key={p.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenStudentProfile(p.studentId, p.studentName)}
+                          className="font-bold text-slate-900 hover:text-cyan-700 hover:underline underline-offset-2 text-left transition cursor-pointer truncate"
+                          title={`View full profile for ${p.studentName}`}
+                        >
+                          {p.studentName}
+                        </button>
+                        {p.isReversal ? (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
+                            Reversed
+                          </span>
+                        ) : p.receiptSentViaWhatsapp ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            title={p.receiptSentAt ? `Sent on ${formatDate(p.receiptSentAt)}` : 'Receipt sent via WhatsApp'}
+                          >
+                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
+                            Sent
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            <Clock className="w-2.5 h-2.5 text-amber-600" />
+                            Not Sent
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {p.receiptNo} • {p.paymentMethod.toUpperCase()}
+                        {linkedStudent?.mobile ? ` • ${linkedStudent.mobile}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <div className="font-extrabold text-emerald-600">{formatINR(p.amount)}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">{formatDate(p.paymentDate)}</div>
+                      </div>
+                      {!p.isReversal && (
+                        waReceiptUrl ? (
+                          <a
+                            href={waReceiptUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => {
+                              markFeeReceiptSent(p.id)
+                                .then(() => {
+                                  showToast(
+                                    `Receipt ${p.receiptNo} marked as sent on WhatsApp to ${linkedStudent?.fullName || p.studentName}!`,
+                                    'success'
+                                  );
+                                })
+                                .catch(() => {
+                                  showToast('WhatsApp opened, but could not save receipt delivery status.', 'error');
+                                });
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold transition whitespace-nowrap shrink-0 ${
+                              p.receiptSentViaWhatsapp
+                                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs'
+                            }`}
+                            title={
+                              p.receiptSentViaWhatsapp
+                                ? `Resend fee receipt on WhatsApp to ${linkedStudent?.mobile}`
+                                : `Send fee receipt on WhatsApp to ${linkedStudent?.mobile}`
+                            }
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            {p.receiptSentViaWhatsapp ? 'Resend' : 'Send WA'}
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              showToast(
+                                `Valid mobile number not found for ${p.studentName}.`,
+                                'error'
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 text-slate-400 text-[10px] font-semibold cursor-not-allowed whitespace-nowrap shrink-0"
+                            title="Student mobile number missing"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            No Mobile
+                          </button>
+                        )
+                      )}
+                      {isAdmin && (
+                        <button
+                          onClick={async () => {
+                            await deleteFeePayment(p.id);
+                            showToast(`Deleted receipt ${p.receiptNo} from fee history.`, 'info');
+                          }}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+                          title="Delete this fee record (Admin Only)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className="text-right">
-                      <div className="font-extrabold text-emerald-600">{formatINR(p.amount)}</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">{formatDate(p.paymentDate)}</div>
-                    </div>
-                    {isAdmin && (
-                      <button
-                        onClick={async () => {
-                          await deleteFeePayment(p.id);
-                          showToast(`Deleted receipt ${p.receiptNo} from fee history.`, 'info');
-                        }}
-                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition cursor-pointer"
-                        title="Delete this fee record (Admin Only)"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
