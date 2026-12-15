@@ -92,7 +92,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Fee Payments Collection (Staff can record valid payments & mark receipt WhatsApp delivery; only Admin can reverse, edit financial fields or delete)
+    // Fee Payments Collection (Portal can record valid payments, track WhatsApp receipt delivery, reverse or permanently delete individual mistaken receipts)
     match /feePayments/{paymentId} {
       allow read: if true;
       allow create: if incoming().amount is number && incoming().amount > 0;
@@ -111,8 +111,15 @@ service cloud.firestore {
         incoming().receiptSentBy.size() <= 128 &&
         incoming().receiptSentCount is number &&
         incoming().receiptSentCount >= 1
+      ) || (
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'isReversal',
+          'reversalReason',
+          'updatedAt'
+        ]) &&
+        incoming().isReversal is bool
       );
-      allow delete: if isAdmin();
+      allow delete: if true;
     }
 
     // Seats Collection

@@ -1,6 +1,27 @@
 import { FeePayment, InstituteSettings, Student } from '../types';
 import { formatWhatsAppPhone } from './birthdayHelpers';
-import { formatDate, formatINR, numberToWordsINR } from './formatters';
+import { formatINR } from './formatters';
+
+export type ReceiptFormat = 'statement' | 'classic';
+
+export interface ReceiptLedgerSummary {
+  netCourseFee: number;
+  discount: number;
+  grossCourseFee: number;
+  previouslyPaid: number;
+  thisReceiptAmount: number;
+  totalPaidIncludingThis: number;
+  remainingFees: number;
+  priorInstallmentAmounts: number[];
+  totalPaidFormulaUI: string;
+  totalPaidFormulaPDF: string;
+}
+
+function formatRsSimple(amount: number): string {
+  const num = Number(amount || 0);
+  if (isNaN(num)) return 'Rs. 0';
+  return `Rs. ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(num)}`;
+}
 
 /**
  * Resolves the Student record associated with a FeePayment.
@@ -29,6 +50,108 @@ export function findStudentForPayment(
 }
 
 /**
+ * Computes exact chronological fee statement totals for a given receipt:
+ * - Net Course Fee (e.g. 8000)
+ * - Previously Paid before this receipt (e.g. 2000)
+ * - This Receipt Amount (e.g. 3000)
+ * - Total Fees Paid Including This Receipt (e.g. 2000 + 3000 = 5000)
+ * - Remaining Fees after this receipt (e.g. 3000)
+ */
+export function computeReceiptLedgerSummary(
+  payment: FeePayment,
+  student: Student | undefined,
+  allPayments: FeePayment[] = []
+): ReceiptLedgerSummary {
+  const studentKeys = new Set<string>();
+  if (student?.studentId) studentKeys.add(student.studentId.trim().toLowerCase());
+  if (student?.grNo) studentKeys.add(student.grNo.trim().toLowerCase());
+  if (student?.id) studentKeys.add(student.id.trim().toLowerCase());
+  if (payment.studentId) studentKeys.add(payment.studentId.trim().toLowerCase());
+
+  const validStudentPayments = allPayments
+    .filter((p) => !p.isReversal && studentKeys.has((p.studentId || '').trim().toLowerCase()))
+    .sort((a, b) => {
+      const dateCmp = (a.paymentDate || '').localeCompare(b.paymentDate || '');
+      if (dateCmp !== 0) return dateCmp;
+      const createdCmp = (a.createdAt || '').localeCompare(b.createdAt || '');
+      if (createdCmp !== 0) return createdCmp;
+      return (a.receiptNo || '').localeCompare(b.receiptNo || '');
+    });
+
+  const grossCourseFee = student?.totalCourseFee || 0;
+  const discount = student?.discount || 0;
+  const currentReceiptAmount = payment.isReversal ? 0 : Number(payment.amount || 0);
+
+  let netCourseFee = student
+    ? Number(student.netPayable ?? Math.max(0, grossCourseFee - discount))
+    : currentReceiptAmount;
+
+  let previouslyPaid = 0;
+  let priorInstallmentAmounts: number[] = [];
+
+  if (payment.isReversal) {
+    previouslyPaid = Number(student?.paidAmount || 0);
+  } else {
+    const idx = validStudentPayments.findIndex((p) => p.id === payment.id);
+    if (idx >= 0) {
+      const totalAllValidPayments = validStudentPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+      const unloggedOpeningPaid = student
+        ? Math.max(0, Number(student.paidAmount || 0) - totalAllValidPayments)
+        : 0;
+      const priorList = validStudentPayments.slice(0, idx);
+      priorInstallmentAmounts = [
+        ...(unloggedOpeningPaid > 0 ? [unloggedOpeningPaid] : []),
+        ...priorList.map((p) => Number(p.amount || 0)),
+      ];
+      previouslyPaid = priorInstallmentAmounts.reduce((s, amt) => s + amt, 0);
+    } else {
+      const totalLogged = validStudentPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+      const unloggedOpeningPaid = student
+        ? Math.max(0, Number(student.paidAmount || 0) - (totalLogged + currentReceiptAmount))
+        : 0;
+      priorInstallmentAmounts = [
+        ...(unloggedOpeningPaid > 0 ? [unloggedOpeningPaid] : []),
+        ...validStudentPayments.map((p) => Number(p.amount || 0)),
+      ];
+      previouslyPaid = priorInstallmentAmounts.reduce((s, amt) => s + amt, 0);
+    }
+  }
+
+  const totalPaidIncludingThis = payment.isReversal
+    ? previouslyPaid
+    : previouslyPaid + currentReceiptAmount;
+
+  if (!student) {
+    netCourseFee = totalPaidIncludingThis;
+  }
+
+  const remainingFees = Math.max(0, netCourseFee - totalPaidIncludingThis);
+
+  const totalPaidFormulaUI =
+    previouslyPaid > 0
+      ? `${formatINR(previouslyPaid)} + ${formatINR(currentReceiptAmount)} = ${formatINR(totalPaidIncludingThis)}`
+      : `${formatINR(0)} + ${formatINR(currentReceiptAmount)} = ${formatINR(totalPaidIncludingThis)}`;
+
+  const totalPaidFormulaPDF =
+    previouslyPaid > 0
+      ? `${formatRsSimple(previouslyPaid)} + ${formatRsSimple(currentReceiptAmount)} = ${formatRsSimple(totalPaidIncludingThis)}/-`
+      : `${formatRsSimple(0)} + ${formatRsSimple(currentReceiptAmount)} = ${formatRsSimple(totalPaidIncludingThis)}/-`;
+
+  return {
+    netCourseFee,
+    discount,
+    grossCourseFee,
+    previouslyPaid,
+    thisReceiptAmount: currentReceiptAmount,
+    totalPaidIncludingThis,
+    remainingFees,
+    priorInstallmentAmounts,
+    totalPaidFormulaUI,
+    totalPaidFormulaPDF,
+  };
+}
+
+/**
  * Formats the student's mobile number for wa.me links, or returns null if invalid/missing.
  */
 export function getPaymentStudentWhatsAppPhone(
@@ -41,88 +164,15 @@ export function getPaymentStudentWhatsAppPhone(
 }
 
 /**
- * Builds the WhatsApp message for an official fee payment receipt.
- */
-export function buildFeeReceiptWhatsAppMessage(
-  payment: FeePayment,
-  student: Student | undefined,
-  settings: InstituteSettings
-): string {
-  const instituteName = settings.instituteName || 'Tech Vision Computer Class';
-  const studentName = student?.fullName || payment.studentName;
-  const studentIdLabel = student?.grNo || student?.studentId || payment.studentId;
-  const modeLabel = payment.paymentMethod.replace(/_/g, ' ').toUpperCase();
-
-  const lines: string[] = [
-    `🧾 *OFFICIAL FEE RECEIPT*`,
-    `*${instituteName}*`,
-    ``,
-    `Hello *${studentName}*!`,
-    `Thank you for your fee payment. Here are your receipt details:`,
-    ``,
-    `• *Receipt No:* ${payment.receiptNo}`,
-    `• *Payment Date:* ${formatDate(payment.paymentDate)}`,
-    `• *GR.No / Student ID:* ${studentIdLabel}`,
-  ];
-
-  if (student?.courseName) {
-    lines.push(`• *Course:* ${student.courseName}`);
-  }
-  if (student?.batchName) {
-    lines.push(`• *Batch:* ${student.batchName}`);
-  }
-
-  lines.push(
-    `• *Amount Paid:* ${formatINR(payment.amount)}`,
-    `• *In Words:* ${numberToWordsINR(payment.amount)}`,
-    `• *Payment Mode:* ${modeLabel}`
-  );
-
-  if (payment.transactionRef) {
-    lines.push(`• *Transaction Ref:* ${payment.transactionRef}`);
-  }
-  if (payment.remarks) {
-    lines.push(`• *Remarks:* ${payment.remarks}`);
-  }
-
-  lines.push(`• *Received By:* ${payment.recordedByStaffName || 'Authorized Staff'}`);
-
-  if (student) {
-    const remainingText =
-      (student.outstandingBalance || 0) > 0
-        ? formatINR(student.outstandingBalance)
-        : '₹0 (Fully Paid)';
-    lines.push(
-      ``,
-      `📊 *Fee Account Summary:*`,
-      `• Total Net Fee: ${formatINR(student.netPayable)}`,
-      `• Total Paid Till Date: ${formatINR(student.paidAmount)}`,
-      `• Remaining Balance: *${remainingText}*`
-    );
-  }
-
-  lines.push(
-    ``,
-    `Warm regards,`,
-    `*${instituteName}*`,
-    `📞 ${settings.phone || '+91 9408585485'}`,
-    `📍 ${settings.address}`,
-    `🌐 ${settings.website || 'techvisioncomputer.com'}`
-  );
-
-  return lines.join('\n');
-}
-
-/**
- * Returns a ready-to-open https://wa.me/... URL for sending a fee receipt, or null if phone is unavailable.
+ * Returns a direct https://wa.me/<phone> URL for opening the particular student's
+ * WhatsApp chat WITHOUT pre-filling or writing any text message.
  */
 export function buildFeeReceiptWhatsAppUrl(
-  payment: FeePayment,
+  _payment: FeePayment,
   student: Student | undefined,
-  settings: InstituteSettings
+  _settings?: InstituteSettings
 ): string | null {
   const waPhone = formatWhatsAppPhone(student?.mobile);
   if (!waPhone) return null;
-  const message = buildFeeReceiptWhatsAppMessage(payment, student, settings);
-  return `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/${waPhone}`;
 }

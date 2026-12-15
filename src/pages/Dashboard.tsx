@@ -32,11 +32,19 @@ import { useAuth } from '../context/AuthContext';
 import {
   formatINR,
   formatDate,
+  formatDateTime,
   getTodayDateString,
   getCurrentMonthName,
   getStudentFeeReminderInfo,
 } from '../utils/formatters';
-import { findStudentForPayment, buildFeeReceiptWhatsAppUrl } from '../utils/receiptWhatsapp';
+import { findStudentForPayment, buildFeeReceiptWhatsAppUrl, ReceiptFormat } from '../utils/receiptWhatsapp';
+import {
+  preloadReceiptLogo,
+  canNativeSharePdfFile,
+  generateFeeReceiptPdfSync,
+  copyFeeReceiptImageToClipboard,
+} from '../utils/receiptPdf';
+import { FeePayment } from '../types';
 import { NavTab } from '../components/layout/Sidebar';
 import { useToast } from '../components/ui/Toast';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -61,7 +69,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
     markFeeReceiptSent,
     deleteFeePayment,
     clearAllFeeHistoryAndResetBalances,
-    resetAllStudentsAndFees,
     openStudentProfile,
   } = useInstitute();
   const { isAdmin } = useAuth();
@@ -74,8 +81,20 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
     }
   };
   const [isClearFeesModalOpen, setIsClearFeesModalOpen] = React.useState(false);
-  const [isResetAllModalOpen, setIsResetAllModalOpen] = React.useState(false);
+  const [deletePaymentTarget, setDeletePaymentTarget] = React.useState<FeePayment | null>(null);
   const [dashboardReminderStudent, setDashboardReminderStudent] = React.useState<typeof students[0] | null>(null);
+
+  React.useEffect(() => {
+    preloadReceiptLogo(settings.logoUrl);
+  }, [settings.logoUrl]);
+
+  const savedReceiptFormat: ReceiptFormat = (() => {
+    try {
+      return localStorage.getItem('tv_receipt_format') === 'classic' ? 'classic' : 'statement';
+    } catch {
+      return 'statement';
+    }
+  })();
 
   const today = getTodayDateString();
 
@@ -737,7 +756,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
           <div className="mt-4 space-y-3 max-h-52 overflow-y-auto">
             {Object.keys(courseCounts).length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400">
-                No students enrolled yet. Add students or load demo records.
+                No students enrolled yet. Add your first student to get started.
               </div>
             ) : (
               Object.entries(courseCounts).map(([courseName, count]) => {
@@ -845,16 +864,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
               <p className="text-xs text-slate-400 mt-0.5">Latest enrollments</p>
             </div>
             <div className="flex items-center gap-2">
-              {isAdmin && (students.length > 0 || payments.length > 0) && (
-                <button
-                  onClick={() => setIsResetAllModalOpen(true)}
-                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                  title="Reset all students and their fees (Admin Only)"
-                >
-                  <Trash2 className="w-3 h-3" />
-                  Reset Students & Fees
-                </button>
-              )}
               <button
                 onClick={() => onNavigate('students')}
                 className="text-xs font-semibold text-cyan-600 hover:text-cyan-700 flex items-center gap-1 cursor-pointer"
@@ -976,6 +985,42 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
                         <div className="font-extrabold text-emerald-600">{formatINR(p.amount)}</div>
                         <div className="text-[11px] text-slate-400 mt-0.5">{formatDate(p.paymentDate)}</div>
                       </div>
+                      {!p.isReversal && canNativeSharePdfFile() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              const { file } = generateFeeReceiptPdfSync(
+                                p,
+                                linkedStudent,
+                                settings,
+                                payments,
+                                savedReceiptFormat
+                              );
+                              navigator
+                                .share({ files: [file] })
+                                .then(() => {
+                                  markFeeReceiptSent(p.id).catch(() => {});
+                                  showToast(`PDF receipt ${p.receiptNo} shared!`, 'success');
+                                })
+                                .catch((err: unknown) => {
+                                  if (err instanceof Error && err.name === 'AbortError') return;
+                                  showToast(
+                                    'Direct PDF sharing is blocked in this preview frame. Open in a full tab or use Send WA / Fee Management.',
+                                    'info'
+                                  );
+                                });
+                            } catch {
+                              showToast('Direct PDF sharing unavailable in this browser.', 'info');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-[10px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer"
+                          title="Share PDF file directly to WhatsApp (no download, no text)"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          Share PDF
+                        </button>
+                      )}
                       {!p.isReversal && (
                         waReceiptUrl ? (
                           <a
@@ -983,16 +1028,27 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={() => {
-                              markFeeReceiptSent(p.id)
-                                .then(() => {
-                                  showToast(
-                                    `Receipt ${p.receiptNo} marked as sent on WhatsApp to ${linkedStudent?.fullName || p.studentName}!`,
-                                    'success'
-                                  );
-                                })
-                                .catch(() => {
-                                  showToast('WhatsApp opened, but could not save receipt delivery status.', 'error');
-                                });
+                              const targetName = linkedStudent?.fullName || p.studentName;
+                              void copyFeeReceiptImageToClipboard(
+                                p,
+                                linkedStudent,
+                                settings,
+                                payments,
+                                savedReceiptFormat
+                              ).then((copied) => {
+                                markFeeReceiptSent(p.id)
+                                  .then(() => {
+                                    showToast(
+                                      copied
+                                        ? `Opened ${targetName}'s WhatsApp (no text, no download). Receipt copied — press Ctrl+V to paste!`
+                                        : `Opened ${targetName}'s WhatsApp (no text, no download). Use Share PDF or Fee Management -> Download PDF to attach the .pdf file.`,
+                                      'success'
+                                    );
+                                  })
+                                  .catch(() => {
+                                    showToast('WhatsApp opened, but could not save receipt delivery status.', 'error');
+                                  });
+                              });
                             }}
                             className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold transition whitespace-nowrap shrink-0 ${
                               p.receiptSentViaWhatsapp
@@ -1001,12 +1057,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
                             }`}
                             title={
                               p.receiptSentViaWhatsapp
-                                ? `Resend fee receipt on WhatsApp to ${linkedStudent?.mobile}`
-                                : `Send fee receipt on WhatsApp to ${linkedStudent?.mobile}`
+                                ? `Open ${linkedStudent?.mobile} on WhatsApp & copy receipt (no download or pre-filled text)`
+                                : `Open ${linkedStudent?.mobile} on WhatsApp & copy receipt (no download or pre-filled text)`
                             }
                           >
                             <MessageCircle className="w-3 h-3" />
-                            {p.receiptSentViaWhatsapp ? 'Resend' : 'Send WA'}
+                            {p.receiptSentViaWhatsapp ? 'Resend WA' : 'Send WA'}
                           </a>
                         ) : (
                           <button
@@ -1027,12 +1083,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
                       )}
                       {isAdmin && (
                         <button
-                          onClick={async () => {
-                            await deleteFeePayment(p.id);
-                            showToast(`Deleted receipt ${p.receiptNo} from fee history.`, 'info');
-                          }}
+                          type="button"
+                          onClick={() => setDeletePaymentTarget(p)}
                           className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition cursor-pointer"
-                          title="Delete this fee record (Admin Only)"
+                          title="Permanently delete this receipt from history & student paid fees"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1155,7 +1209,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
                   <div className="flex-1">
                     <p className="text-slate-800 font-medium leading-relaxed">{log.details}</p>
                     <p className="text-[10px] text-slate-400 mt-0.5">
-                      By {log.performedByName} ({log.performedByRole}) • {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      By {log.performedByName} ({log.performedByRole}) • {formatDateTime(log.timestamp)}
                     </p>
                   </div>
                 </div>
@@ -1180,18 +1234,26 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
         isDestructive
       />
 
-      {/* Confirm Reset Students & Fees */}
+      {/* Confirm Delete Single Fee Receipt */}
       <ConfirmDialog
-        isOpen={isResetAllModalOpen}
-        onClose={() => setIsResetAllModalOpen(false)}
+        isOpen={!!deletePaymentTarget}
+        onClose={() => setDeletePaymentTarget(null)}
         onConfirm={async () => {
-          await resetAllStudentsAndFees();
-          showToast('All students and fee records have been completely reset!', 'success');
-          setIsResetAllModalOpen(false);
+          if (!deletePaymentTarget) return;
+          try {
+            await deleteFeePayment(deletePaymentTarget.id);
+            showToast(
+              `Receipt ${deletePaymentTarget.receiptNo} permanently deleted & removed from ${deletePaymentTarget.studentName}'s paid fees.`,
+              'success'
+            );
+            setDeletePaymentTarget(null);
+          } catch {
+            showToast('Failed to delete receipt. Please try again.', 'error');
+          }
         }}
-        title="Reset All Students & Fees"
-        message="This will delete all student records, remove all recent fee collections and fee history, and free all 14 computer workstations. Continue?"
-        confirmText="Reset Students & Fees"
+        title="Delete Fee Receipt Permanently"
+        message={`Permanently delete Receipt ${deletePaymentTarget?.receiptNo} (₹${deletePaymentTarget?.amount} for ${deletePaymentTarget?.studentName}) from fee history and subtract it from the student's paid fees?`}
+        confirmText="Delete Permanently"
         isDestructive
       />
 

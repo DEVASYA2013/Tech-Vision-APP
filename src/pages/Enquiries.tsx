@@ -344,10 +344,32 @@ export const Enquiries: React.FC = () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const markEnquiryAsFollowedUp = (enq: Enquiry) => {
+    if (enq.status === 'converted' || enq.status === 'follow_up') {
+      return false;
+    }
+    updateEnquiry(enq.id, { status: 'follow_up' }).catch(() => {
+      showToast('Could not move enquiry to Followed Up.', 'error');
+    });
+    return true;
+  };
+
+  const handleEnquiryCallClick = (enq: Enquiry) => {
+    const moved = markEnquiryAsFollowedUp(enq);
+    if (moved) {
+      showToast(`Calling ${enq.fullName} — moved enquiry to Followed Up!`, 'success');
+    } else {
+      showToast(`Calling ${enq.fullName}...`, 'info');
+    }
+  };
+
   const handleEnquiryWhatsAppClick = (enq: Enquiry) => {
     downloadEnquiryVCard(enq);
+    const moved = markEnquiryAsFollowedUp(enq);
     showToast(
-      `Saved "${enq.fullName}" contact card & opening WhatsApp greeting!`,
+      moved
+        ? `Saved "${enq.fullName}" contact card, opening WhatsApp & moved to Followed Up!`
+        : `Saved "${enq.fullName}" contact card & opening WhatsApp greeting!`,
       'success'
     );
   };
@@ -390,7 +412,7 @@ export const Enquiries: React.FC = () => {
       case 'follow_up':
         return (
           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-50 text-amber-700 border border-amber-200">
-            Follow-Up
+            Followed Up
           </span>
         );
       case 'demo_scheduled':
@@ -454,14 +476,22 @@ export const Enquiries: React.FC = () => {
           <div className="text-[11px] text-slate-400 mt-0.5">{newCount} brand new leads</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('follow_up')}
+          className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-left hover:border-amber-300 transition cursor-pointer"
+        >
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Active Follow-Ups</span>
+            <span>Followed Up</span>
             <Clock className="w-4 h-4 text-amber-600" />
           </div>
-          <div className="mt-2 text-2xl font-black text-amber-600">{followUpCount}</div>
-          <div className="text-[11px] text-slate-400 mt-0.5">In pipeline / Demo class</div>
-        </div>
+          <div className="mt-2 text-2xl font-black text-amber-600">
+            {enquiries.filter((e) => e.status === 'follow_up').length}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">
+            Called or WhatsApp contacted ({followUpCount} total active)
+          </div>
+        </button>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
@@ -741,7 +771,7 @@ export const Enquiries: React.FC = () => {
                   className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-cyan-500 focus:bg-white"
                 >
                   <option value="new">New Enquiry</option>
-                  <option value="follow_up">Follow-Up In Progress</option>
+                  <option value="follow_up">Followed Up</option>
                   <option value="demo_scheduled">Demo Lecture Scheduled</option>
                   <option value="converted">Converted to Admission</option>
                   <option value="closed">Closed / Not Joining</option>
@@ -805,7 +835,7 @@ export const Enquiries: React.FC = () => {
           {[
             { id: 'ALL', label: `All Enquiries (${enquiries.length})` },
             { id: 'new', label: `New (${newCount})` },
-            { id: 'follow_up', label: `Follow-Up (${enquiries.filter((e) => e.status === 'follow_up').length})` },
+            { id: 'follow_up', label: `Followed Up (${enquiries.filter((e) => e.status === 'follow_up').length})` },
             { id: 'demo_scheduled', label: `Demo Scheduled (${enquiries.filter((e) => e.status === 'demo_scheduled').length})` },
             { id: 'converted', label: `Converted (${convertedCount})` },
             { id: 'closed', label: `Closed (${enquiries.filter((e) => e.status === 'closed').length})` },
@@ -944,6 +974,7 @@ export const Enquiries: React.FC = () => {
                           <div className="flex items-center gap-1.5 mt-2">
                             <a
                               href={formatTelHref(enq.mobile)}
+                              onClick={() => handleEnquiryCallClick(enq)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-700 border border-cyan-200 text-[11px] font-bold transition"
                               title={`Call ${enq.fullName} (${enq.mobile})`}
                             >

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Printer,
@@ -30,23 +30,33 @@ import {
   UserX,
   Share2,
   MessageCircle,
+  FileDown,
 } from 'lucide-react';
 import { Student, PaymentMethod, FeePayment } from '../types';
 import { useInstitute } from '../context/InstituteContext';
+import { useAuth } from '../context/AuthContext';
 import {
   formatINR,
   formatDate,
-  numberToWordsINR,
+  formatDateTime,
   getTodayDateString,
   getStudentFeeReminderInfo,
   getStudentBatchNames,
   getStudentHoursLabel,
 } from '../utils/formatters';
-import { buildFeeReceiptWhatsAppUrl } from '../utils/receiptWhatsapp';
+import { buildFeeReceiptWhatsAppUrl, ReceiptFormat } from '../utils/receiptWhatsapp';
+import {
+  downloadFeeReceiptPdf,
+  generateFeeReceiptPdfSync,
+  canNativeSharePdfFile,
+  preloadReceiptLogo,
+  copyFeeReceiptImageToClipboard,
+} from '../utils/receiptPdf';
 import { useToast } from '../components/ui/Toast';
 import { Modal } from '../components/ui/Modal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { FeeReminderModal } from '../components/fees/FeeReminderModal';
+import { ReceiptPreviewCard } from '../components/fees/ReceiptPreviewCard';
 
 interface StudentProfileProps {
   student: Student;
@@ -70,11 +80,13 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
     permanentDeleteStudent,
     recordFeePayment,
     markFeeReceiptSent,
+    deleteFeePayment,
     payments,
     attendanceSheets,
     auditLogs,
     settings,
   } = useInstitute();
+  const { isAdmin } = useAuth();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<
@@ -94,6 +106,28 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
   const [isPaying, setIsPaying] = useState(false);
   const [copiedReminder, setCopiedReminder] = useState(false);
   const [issuedReceiptForShare, setIssuedReceiptForShare] = useState<FeePayment | null>(null);
+  const [deletePaymentTarget, setDeletePaymentTarget] = useState<FeePayment | null>(null);
+  const [receiptFormat, setReceiptFormat] = useState<ReceiptFormat>(() => {
+    try {
+      const saved = localStorage.getItem('tv_receipt_format');
+      return saved === 'classic' ? 'classic' : 'statement';
+    } catch {
+      return 'statement';
+    }
+  });
+
+  const handleChangeReceiptFormat = (nextFormat: ReceiptFormat) => {
+    setReceiptFormat(nextFormat);
+    try {
+      localStorage.setItem('tv_receipt_format', nextFormat);
+    } catch {
+      // ignore storage error
+    }
+  };
+
+  useEffect(() => {
+    preloadReceiptLogo(settings.logoUrl);
+  }, [settings.logoUrl]);
 
   // Student specific records
   const studentPayments = payments.filter(
@@ -266,7 +300,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
     ? payments.find((p) => p.id === issuedReceiptForShare.id) || issuedReceiptForShare
     : null;
 
-  const handleMarkProfileReceiptSent = (payment: FeePayment) => {
+  const handleMarkProfileReceiptSent = (payment: FeePayment, customSuccessMsg?: string) => {
     setIssuedReceiptForShare((prev) =>
       prev && prev.id === payment.id
         ? {
@@ -280,13 +314,88 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
     markFeeReceiptSent(payment.id)
       .then(() => {
         showToast(
-          `Receipt ${payment.receiptNo} marked as sent on WhatsApp to ${student.fullName}!`,
+          customSuccessMsg ||
+            `Receipt ${payment.receiptNo} marked as sent on WhatsApp to ${student.fullName}.`,
           'success'
         );
       })
       .catch(() => {
-        showToast('WhatsApp opened, but could not save receipt delivery status.', 'error');
+        showToast('Could not save receipt delivery status.', 'error');
       });
+  };
+
+  const handleDownloadStudentPdf = async (payment: FeePayment) => {
+    try {
+      const filename = await downloadFeeReceiptPdf(payment, student, settings, payments, receiptFormat);
+      showToast(`PDF receipt downloaded: ${filename}`, 'success');
+    } catch {
+      showToast('Could not generate PDF receipt.', 'error');
+    }
+  };
+
+  const handleCopyStudentReceiptImage = async (payment: FeePayment) => {
+    const copied = await copyFeeReceiptImageToClipboard(payment, student, settings, payments, receiptFormat);
+    if (copied) {
+      showToast('Receipt image copied! Open WhatsApp and press Ctrl+V (or Paste) to send.', 'success');
+    } else {
+      showToast('Clipboard image copy is unavailable in this browser. Use Share PDF or Download PDF instead.', 'info');
+    }
+  };
+
+  const handleSendStudentPdfWhatsApp = (payment: FeePayment) => {
+    void copyFeeReceiptImageToClipboard(payment, student, settings, payments, receiptFormat).then((copied) => {
+      handleMarkProfileReceiptSent(
+        payment,
+        copied
+          ? `Opened ${student.fullName}'s WhatsApp (no text, no download). Receipt copied — press Ctrl+V to paste, or use Share/Download PDF for the .pdf file.`
+          : `Opened ${student.fullName}'s WhatsApp (no text, no download). Web wa.me links cannot attach .pdf files automatically — use Share PDF (mobile/full tab) or Download PDF.`
+      );
+    });
+  };
+
+  const handleNativeShareStudentPdf = (payment: FeePayment) => {
+    try {
+      const { file } = generateFeeReceiptPdfSync(payment, student, settings, payments, receiptFormat);
+      const sharePromise = navigator.share({
+        files: [file],
+      });
+      sharePromise
+        .then(() => {
+          handleMarkProfileReceiptSent(
+            payment,
+            `PDF receipt ${payment.receiptNo} shared via WhatsApp / Share Sheet!`
+          );
+        })
+        .catch((err: unknown) => {
+          if (err instanceof Error && err.name === 'AbortError') return;
+          setIssuedReceiptForShare(payment);
+          showToast(
+            'Direct PDF sharing is blocked by this preview frame or browser. Open in a full browser tab to share PDF directly, or use Copy Receipt / Download PDF.',
+            'info'
+          );
+        });
+    } catch {
+      setIssuedReceiptForShare(payment);
+      showToast(
+        'Direct PDF sharing is unavailable on this browser. Use Copy Receipt + Open WhatsApp, or Download PDF.',
+        'info'
+      );
+    }
+  };
+
+  const handleConfirmDeleteStudentPayment = async () => {
+    if (!deletePaymentTarget) return;
+    try {
+      await deleteFeePayment(deletePaymentTarget.id);
+      showToast(
+        `Receipt ${deletePaymentTarget.receiptNo} permanently deleted & removed from ${student.fullName}'s paid fees.`,
+        'info'
+      );
+      setDeletePaymentTarget(null);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete receipt.';
+      showToast(msg, 'error');
+    }
   };
 
   const handleCopyOneMonthReminder = () => {
@@ -1216,7 +1325,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
                       <th className="py-2.5 px-3">Recorded By</th>
                       <th className="py-2.5 px-3">Status</th>
                       <th className="py-2.5 px-3">WhatsApp Receipt</th>
-                      <th className="py-2.5 px-3 text-right">Send</th>
+                      <th className="py-2.5 px-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1268,39 +1377,78 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-right">
-                            {!p.isReversal && (
-                              waUrl ? (
-                                <a
-                                  href={waUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={() => handleMarkProfileReceiptSent(p)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 ${
-                                    p.receiptSentViaWhatsapp
-                                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                      : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs'
-                                  }`}
-                                  title={
-                                    p.receiptSentViaWhatsapp
-                                      ? `Resend receipt on WhatsApp to ${student.mobile}`
-                                      : `Send receipt on WhatsApp to ${student.mobile}`
-                                  }
-                                >
-                                  <MessageCircle className="w-3.5 h-3.5" />
-                                  {p.receiptSentViaWhatsapp ? 'Resend' : 'Send WA'}
-                                </a>
-                              ) : (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {!p.isReversal && canNativeSharePdfFile() && (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    showToast(`Valid mobile number not found for ${student.fullName}.`, 'error')
-                                  }
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-400 text-[10px] font-semibold cursor-not-allowed"
+                                  onClick={() => handleNativeShareStudentPdf(p)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer"
+                                  title="Share PDF file directly to WhatsApp (no download, no text)"
                                 >
-                                  No Mobile
+                                  <Share2 className="w-3.5 h-3.5" />
+                                  Share PDF
                                 </button>
-                              )
-                            )}
+                              )}
+                              {!p.isReversal && (
+                                waUrl ? (
+                                  <a
+                                    href={waUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => handleSendStudentPdfWhatsApp(p)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 ${
+                                      p.receiptSentViaWhatsapp
+                                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                        : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs'
+                                    }`}
+                                    title={
+                                      p.receiptSentViaWhatsapp
+                                        ? `Open ${student.mobile} on WhatsApp & copy receipt (no download or pre-filled text)`
+                                        : `Open ${student.mobile} on WhatsApp & copy receipt (no download or pre-filled text)`
+                                    }
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    {p.receiptSentViaWhatsapp ? 'Resend WA' : 'Send WA'}
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      showToast(`Valid mobile number not found for ${student.fullName}.`, 'error')
+                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-400 text-[10px] font-semibold cursor-not-allowed"
+                                  >
+                                    No Mobile
+                                  </button>
+                                )
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadStudentPdf(p)}
+                                className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
+                                title="Download Official PDF Receipt"
+                              >
+                                <FileDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setIssuedReceiptForShare(p)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-600 hover:bg-cyan-50 transition cursor-pointer"
+                                title="View / Print Receipt Format"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletePaymentTarget(p)}
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition cursor-pointer"
+                                  title="Permanently Delete Receipt (Admin Only)"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1409,7 +1557,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
                       <div className="font-bold text-slate-800">{log.details}</div>
                       <div className="text-[11px] text-slate-400">
                         {log.action} · By {log.performedByName} ({log.performedByRole}) ·{' '}
-                        {new Date(log.timestamp).toLocaleString()}
+                        {formatDateTime(log.timestamp)}
                       </div>
                     </div>
                   ))
@@ -1646,75 +1794,135 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
         reminderInfo={reminderInfo}
       />
 
-      {/* Post-Payment Receipt Share via WhatsApp Modal */}
+      {/* Delete Single Receipt Confirmation */}
+      <ConfirmDialog
+        isOpen={!!deletePaymentTarget}
+        onClose={() => setDeletePaymentTarget(null)}
+        onConfirm={handleConfirmDeleteStudentPayment}
+        title="Delete Fee Receipt Permanently"
+        message={`Permanently delete Receipt ${deletePaymentTarget?.receiptNo} (₹${deletePaymentTarget?.amount}) from fee history and subtract it from ${student.fullName}'s paid fees?`}
+        confirmText="Delete Permanently"
+        isDestructive
+      />
+
+      {/* Official Receipt Preview, PDF & WhatsApp Share Modal */}
       {liveIssuedReceipt && (() => {
         const waUrl = buildFeeReceiptWhatsAppUrl(liveIssuedReceipt, student, settings);
+        const supportsNativePdfShare = canNativeSharePdfFile();
         return (
           <Modal
             isOpen={!!liveIssuedReceipt}
             onClose={() => setIssuedReceiptForShare(null)}
-            title="Fee Receipt Issued"
+            title="Official Institute Fee Receipt"
             subtitle={`Receipt ${liveIssuedReceipt.receiptNo} for ${student.fullName} (${student.mobile})`}
-            maxWidth="lg"
+            maxWidth="2xl"
           >
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Receipt No</span>
-                  <span className="font-mono font-bold text-slate-900">{liveIssuedReceipt.receiptNo}</span>
+            {/* Format Switcher */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+              <span className="text-xs font-semibold text-slate-600">Receipt Format</span>
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => handleChangeReceiptFormat('statement')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    receiptFormat === 'statement'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Statement Format (Fee Breakdown)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeReceiptFormat('classic')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    receiptFormat === 'classic'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Classic Receipt
+                </button>
+              </div>
+            </div>
+
+            <ReceiptPreviewCard
+              payment={liveIssuedReceipt}
+              student={student}
+              settings={settings}
+              allPayments={payments}
+              format={receiptFormat}
+            />
+
+            <div className="mt-5 flex flex-col gap-3 print:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  {liveIssuedReceipt.receiptSentViaWhatsapp ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      Receipt Sent on WhatsApp
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[11px]">
+                      <Clock className="w-3.5 h-3.5 text-amber-600" />
+                      Not Sent on WhatsApp Yet
+                    </span>
+                  )}
+                  <span className="font-mono text-[11px] text-slate-500">{student.mobile}</span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Payment Date</span>
-                  <span className="font-bold text-slate-900">{formatDate(liveIssuedReceipt.paymentDate)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Amount Paid</span>
-                  <span className="text-base font-black text-emerald-700">{formatINR(liveIssuedReceipt.amount)}</span>
-                </div>
-                <div className="text-[11px] text-slate-500 border-t border-slate-200 pt-1.5">
-                  <strong>In Words:</strong> {numberToWordsINR(liveIssuedReceipt.amount)}
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-slate-500">Payment Mode</span>
-                  <span className="font-bold uppercase text-slate-800">{liveIssuedReceipt.paymentMethod}</span>
-                </div>
+                <span className="text-[11px] text-slate-500">
+                  {supportsNativePdfShare
+                    ? 'Use Share PDF File to pass the PDF directly to WhatsApp, or Open WhatsApp + Ctrl+V (wa.me links cannot attach .pdf files).'
+                    : 'Opening WhatsApp copies the receipt — press Ctrl+V to paste without downloading (wa.me links cannot attach .pdf files automatically).'}
+                </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-xs">
-                {liveIssuedReceipt.receiptSentViaWhatsapp ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    Receipt Sent on WhatsApp
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold text-[11px]">
-                    <Clock className="w-3.5 h-3.5 text-amber-600" />
-                    Not Sent on WhatsApp Yet
-                  </span>
-                )}
-                <span className="font-mono text-[11px] text-slate-500">{student.mobile}</span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIssuedReceiptForShare(null)}
                   className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
-                  Done
+                  Close
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadStudentPdf(liveIssuedReceipt)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" />
+                  Download PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopyStudentReceiptImage(liveIssuedReceipt)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
+                >
+                  <Copy className="w-4 h-4" />
+                  Copy Receipt
+                </button>
+                {supportsNativePdfShare && (
+                  <button
+                    type="button"
+                    onClick={() => handleNativeShareStudentPdf(liveIssuedReceipt)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    Share PDF File
+                  </button>
+                )}
                 {waUrl ? (
                   <a
                     href={waUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => handleMarkProfileReceiptSent(liveIssuedReceipt)}
+                    onClick={() => handleSendStudentPdfWhatsApp(liveIssuedReceipt)}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-slate-950 text-xs font-black transition shadow-md"
                   >
                     <MessageCircle className="w-4 h-4 fill-slate-950" />
                     {liveIssuedReceipt.receiptSentViaWhatsapp
-                      ? 'Resend Receipt on WhatsApp'
-                      : 'Send Receipt on WhatsApp'}
+                      ? 'Open WhatsApp Again'
+                      : 'Open Student WhatsApp'}
                   </a>
                 ) : (
                   <button
@@ -1726,6 +1934,14 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
                     Mobile Missing
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shadow-md cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  Print
+                </button>
               </div>
             </div>
           </Modal>

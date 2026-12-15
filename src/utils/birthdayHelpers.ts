@@ -32,11 +32,6 @@ export interface BirthdayCycleWindow {
   isCycleBoundaryDay: boolean; // true on 15th or last day of month
 }
 
-const MONTH_SHORT_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
 function toYMD(year: number, month: number, day: number): string {
@@ -48,12 +43,12 @@ function getDaysInMonth(year: number, month: number): number {
 }
 
 function formatDayMonth(day: number, month: number, year?: number | null): string {
-  const mName = MONTH_SHORT_NAMES[month - 1] || '';
   const dStr = String(day).padStart(2, '0');
+  const mStr = String(month).padStart(2, '0');
   if (year && year >= 1900 && year <= 2100) {
-    return `${dStr} ${mName} ${year}`;
+    return `${dStr}/${mStr}/${year}`;
   }
-  return `${dStr} ${mName}`;
+  return `${dStr}/${mStr}`;
 }
 
 /**
@@ -114,7 +109,6 @@ export function getActiveBirthdayCycleWindow(todayOverride?: string): BirthdayCy
       : getTodayDateString();
   const [y, m, d] = todayStr.split('-').map(Number);
   const lastDay = getDaysInMonth(y, m);
-  const currentMonthName = MONTH_SHORT_NAMES[m - 1];
 
   let cycleStartStr: string;
   let cycleEndStr: string;
@@ -126,31 +120,39 @@ export function getActiveBirthdayCycleWindow(todayOverride?: string): BirthdayCy
     // Last day of month -> preview next month's 1st to 15th
     const nextMonth = m === 12 ? 1 : m + 1;
     const nextYear = m === 12 ? y + 1 : y;
-    const nextMonthName = MONTH_SHORT_NAMES[nextMonth - 1];
+    const startDisplay = formatDayMonth(1, nextMonth, nextYear);
+    const endDisplay = formatDayMonth(15, nextMonth, nextYear);
     cycleStartStr = toYMD(nextYear, nextMonth, 1);
     cycleEndStr = toYMD(nextYear, nextMonth, 15);
-    cycleLabel = `01 ${nextMonthName} – 15 ${nextMonthName}`;
-    cycleModeDescription = `Month-end schedule active: showing birthdays for 01–15 ${nextMonthName} (plus today & next 3 days).`;
+    cycleLabel = `${startDisplay} – ${endDisplay}`;
+    cycleModeDescription = `Month-end schedule active: showing birthdays for ${startDisplay} to ${endDisplay} (plus today & next 3 days).`;
     isCycleBoundaryDay = true;
   } else if (d < 15) {
     // Days 1..14 -> continuing 1st-half cycle up to 15th
+    const startDisplay = formatDayMonth(1, m, y);
+    const endDisplay = formatDayMonth(15, m, y);
     cycleStartStr = todayStr;
     cycleEndStr = toYMD(y, m, 15);
-    cycleLabel = `01 ${currentMonthName} – 15 ${currentMonthName}`;
-    cycleModeDescription = `First-half cycle active: showing birthdays through 15 ${currentMonthName}.`;
+    cycleLabel = `${startDisplay} – ${endDisplay}`;
+    cycleModeDescription = `First-half cycle active: showing birthdays through ${endDisplay}.`;
   } else if (d === 15) {
     // 15th of month -> 16th through end of current month
+    const startDisplay = formatDayMonth(16, m, y);
+    const endDisplay = formatDayMonth(lastDay, m, y);
     cycleStartStr = toYMD(y, m, 16);
     cycleEndStr = toYMD(y, m, lastDay);
-    cycleLabel = `16 ${currentMonthName} – ${lastDay} ${currentMonthName}`;
-    cycleModeDescription = `Mid-month schedule active: showing birthdays from 16 to ${lastDay} ${currentMonthName} (plus today & next 3 days).`;
+    cycleLabel = `${startDisplay} – ${endDisplay}`;
+    cycleModeDescription = `Mid-month schedule active: showing birthdays from ${startDisplay} to ${endDisplay} (plus today & next 3 days).`;
     isCycleBoundaryDay = true;
   } else {
     // Days 16..(lastDay - 1) -> continuing second-half cycle through end of current month
+    const cycleStartDisplay = formatDayMonth(16, m, y);
+    const todayDisplay = formatDayMonth(d, m, y);
+    const endDisplay = formatDayMonth(lastDay, m, y);
     cycleStartStr = todayStr;
     cycleEndStr = toYMD(y, m, lastDay);
-    cycleLabel = `16 ${currentMonthName} – ${lastDay} ${currentMonthName}`;
-    cycleModeDescription = `Second-half cycle continuing: showing remaining birthdays from ${String(d).padStart(2, '0')} to ${lastDay} ${currentMonthName}.`;
+    cycleLabel = `${cycleStartDisplay} – ${endDisplay}`;
+    cycleModeDescription = `Second-half cycle continuing: showing remaining birthdays from ${todayDisplay} to ${endDisplay}.`;
   }
 
   return {

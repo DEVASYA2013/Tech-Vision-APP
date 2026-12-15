@@ -14,9 +14,6 @@ import {
   ShieldCheck,
   Settings,
   HelpCircle,
-  Database,
-  Sparkles,
-  Trash2,
   ClipboardList,
   X,
   Globe,
@@ -25,7 +22,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useInstitute } from '../../context/InstituteContext';
-import { useToast } from '../ui/Toast';
 import { categorizeStudentBirthdays } from '../../utils/birthdayHelpers';
 
 export type NavTab =
@@ -60,15 +56,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setIsMobileOpen,
 }) => {
   const { isAdmin, isStaffAccount, activeStaffDuty, setIsStaffDutyModalOpen, userProfile } = useAuth();
-  const { students, enquiries, settings, loadDemoData, clearDemoData } = useInstitute();
-  const { showToast } = useToast();
+  const { students, enquiries, settings } = useInstitute();
 
   const websiteDomain = settings.website || 'techvisioncomputer.com';
   const websiteHref = websiteDomain.startsWith('http')
     ? websiteDomain
     : `https://${websiteDomain}`;
 
-  const hasDemoData = students.some((s) => s.isDemo);
   const openEnquiriesCount = enquiries.filter(
     (e) => e.status === 'new' || e.status === 'follow_up' || e.status === 'demo_scheduled'
   ).length;
@@ -76,24 +70,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const birthdayCounts = categorizeStudentBirthdays(activeStudentsForBirthdays);
   const urgentBirthdayCount =
     birthdayCounts.todayBirthdays.length + birthdayCounts.soonBirthdays.length;
-
-  const handleLoadDemo = async () => {
-    try {
-      await loadDemoData();
-      showToast('Fictional demo data loaded successfully! You can explore all features.', 'success');
-    } catch {
-      showToast('Failed to load demo data.', 'error');
-    }
-  };
-
-  const handleClearDemo = async () => {
-    try {
-      await clearDemoData();
-      showToast('Fictional demo data cleared.', 'info');
-    } catch {
-      showToast('Failed to clear demo records.', 'error');
-    }
-  };
 
   const navItems = [
     { id: 'dashboard' as NavTab, label: 'Dashboard', icon: LayoutDashboard, role: 'all' },
@@ -170,49 +146,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Demo Mode Action Banner */}
-        <div className="mx-3.5 my-3 p-3 rounded-xl bg-slate-800/80 border border-slate-700/60 text-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="font-semibold text-slate-300 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              Demo Records
-            </span>
-            <span
-              className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                hasDemoData
-                  ? 'bg-amber-950 text-amber-300 border border-amber-800'
-                  : 'bg-slate-700 text-slate-300'
-              }`}
-            >
-              {hasDemoData ? 'Active' : 'Off'}
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 leading-relaxed mb-2.5">
-            Test admissions, payments, and seats with realistic sample data.
-          </p>
-          <div className="flex items-center gap-2">
-            {!hasDemoData ? (
-              <button
-                onClick={handleLoadDemo}
-                className="w-full py-1.5 px-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1.5 shadow-sm"
-              >
-                <Database className="w-3 h-3" />
-                Load Demo Data
-              </button>
-            ) : (
-              <button
-                onClick={handleClearDemo}
-                className="w-full py-1.5 px-2 bg-slate-700 hover:bg-red-900/60 hover:text-red-200 text-slate-300 rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1.5 border border-slate-600"
-              >
-                <Trash2 className="w-3 h-3 text-red-400" />
-                Clear Demo Data
-              </button>
-            )}
-          </div>
-        </div>
-
         {/* Navigation Links */}
-        <nav className="px-3 space-y-1">
+        <nav className="px-3 pt-3 space-y-1">
           {filteredNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = currentTab === item.id;

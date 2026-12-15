@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useInstitute, STANDARD_12_HOURLY_BATCHES } from '../context/InstituteContext';
-import { formatINR, getTodayDateString } from '../utils/formatters';
+import { formatINR, formatDate, getTodayDateString } from '../utils/formatters';
 import { exportToCSV } from '../utils/csvExport';
 import { useToast } from '../components/ui/Toast';
 import { Course, Student } from '../types';
@@ -681,9 +681,9 @@ export const GoogleIntegrations: React.FC = () => {
 
   // 12-column sample template (GR.No, Admission Date, Student full name, Date of birth, Qualification, Mobile number, Emergency contact number, Address, Course, Batch time, Discount, Paid fees)
   const sampleTemplate = `GR.No,Admission Date,Student full name,Date of birth,Qualification,Mobile number,Emergency contact number,Address,Course,Batch time,Discount,Paid fees
-GR-101,2026-10-01,Aarav Patel,2004-05-14,B.Com,9825123456,9825199999,"Navrangpura, Ahmedabad","CCC + Tally Prime with GST",08:00 AM - 09:00 AM,500,4000
-GR-102,2026-10-03,Diya Shah,2005-08-22,12th Commerce,9879012345,9879055555,"Naranpura, Ahmedabad",Advanced Excel & MIS,09:00 AM - 10:00 AM,500,3000
-GR-103,2026-10-05,Keval Mehta,2003-11-09,BCA,9909234567,9909288888,"Vastrapur, Ahmedabad","Python + Full Stack Web Development",10:00 AM - 11:00 AM,1000,10000`;
+GR-101,01/10/2026,Aarav Patel,14/05/2004,B.Com,9825123456,9825199999,"Navrangpura, Ahmedabad","CCC + Tally Prime with GST",08:00 AM - 09:00 AM,500,4000
+GR-102,03/10/2026,Diya Shah,22/08/2005,12th Commerce,9879012345,9879055555,"Naranpura, Ahmedabad",Advanced Excel & MIS,09:00 AM - 10:00 AM,500,3000
+GR-103,05/10/2026,Keval Mehta,09/11/2003,BCA,9909234567,9909288888,"Vastrapur, Ahmedabad","Python + Full Stack Web Development",10:00 AM - 11:00 AM,1000,10000`;
 
   const handleDownloadSampleCsv = () => {
     const headers = [
@@ -703,9 +703,9 @@ GR-103,2026-10-05,Keval Mehta,2003-11-09,BCA,9909234567,9909288888,"Vastrapur, A
     const sampleRows = [
       [
         'GR-101',
-        getTodayDateString(),
+        formatDate(getTodayDateString()),
         'Aarav Patel',
-        '2004-05-14',
+        '14/05/2004',
         'B.Com',
         '9825123456',
         '9825199999',
@@ -717,9 +717,9 @@ GR-103,2026-10-05,Keval Mehta,2003-11-09,BCA,9909234567,9909288888,"Vastrapur, A
       ],
       [
         'GR-102',
-        getTodayDateString(),
+        formatDate(getTodayDateString()),
         'Diya Shah',
-        '2005-08-22',
+        '22/08/2005',
         '12th Commerce',
         '9879012345',
         '9879055555',
@@ -1035,9 +1035,9 @@ GR-103,2026-10-05,Keval Mehta,2003-11-09,BCA,9909234567,9909288888,"Vastrapur, A
                   {parsedRows.map((row, idx) => (
                     <tr key={idx} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 font-mono font-bold text-cyan-800">{row.grNo}</td>
-                      <td className="py-2.5 px-3 text-slate-600">{row.admissionDate}</td>
+                      <td className="py-2.5 px-3 text-slate-600">{formatDate(row.admissionDate)}</td>
                       <td className="py-2.5 px-3 font-bold text-slate-900">{row.fullName}</td>
-                      <td className="py-2.5 px-3 text-slate-600">{row.dateOfBirth || '—'}</td>
+                      <td className="py-2.5 px-3 text-slate-600">{row.dateOfBirth ? formatDate(row.dateOfBirth) : '—'}</td>
                       <td className="py-2.5 px-3 text-slate-700">{row.qualification || '—'}</td>
                       <td className="py-2.5 px-3 font-mono text-slate-700">{row.mobile}</td>
                       <td className="py-2.5 px-3 font-mono text-slate-500">

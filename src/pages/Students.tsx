@@ -61,7 +61,6 @@ export const Students: React.FC = () => {
     markCourseCompleted,
     permanentDeleteStudent,
     clearAllFeeHistoryAndResetBalances,
-    resetAllStudentsAndFees,
     openStudentProfile,
     editStudentFromProfileTarget,
     setEditStudentFromProfileTarget,
@@ -71,7 +70,6 @@ export const Students: React.FC = () => {
 
   const [returnToProfileId, setReturnToProfileId] = useState<string | null>(null);
   const [isResetFeesConfirmOpen, setIsResetFeesConfirmOpen] = useState(false);
-  const [isResetAllConfirmOpen, setIsResetAllConfirmOpen] = useState(false);
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState('');
@@ -503,11 +501,11 @@ export const Students: React.FC = () => {
     ];
     const rows = filteredStudents.map((s) => [
       s.grNo || s.studentId,
-      s.admissionDate,
+      formatDate(s.admissionDate),
       s.fullName,
       s.fatherOrHusbandName || '',
       s.fatherOrHusbandProfession || '',
-      s.dateOfBirth || '',
+      s.dateOfBirth ? formatDate(s.dateOfBirth) : '',
       s.qualification || '',
       s.aadharCardNo || '',
       s.mobile,
@@ -612,24 +610,14 @@ export const Students: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {students.length > 0 && (
-            <>
-              <button
-                onClick={() => setIsResetFeesConfirmOpen(true)}
-                className="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-                title="Delete all fee collection history and reset all students' paid fees to ₹0"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Reset Fees Only
-              </button>
-              <button
-                onClick={() => setIsResetAllConfirmOpen(true)}
-                className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-                title="Delete all students, delete all fee history, and free all 14 computers"
-              >
-                <Trash2 className="w-4 h-4" />
-                Reset All Students & Fees
-              </button>
-            </>
+            <button
+              onClick={() => setIsResetFeesConfirmOpen(true)}
+              className="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+              title="Delete all fee collection history and reset all students' paid fees to ₹0"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Reset Fees Only
+            </button>
           )}
           <button
             onClick={() => setIsImportModalOpen(true)}
@@ -1877,7 +1865,7 @@ export const Students: React.FC = () => {
             rows={5}
             value={csvImportText}
             onChange={(e) => setCsvImportText(e.target.value)}
-            placeholder={`GR.No, Admission Date, Student full name, Date of birth, Qualification, Mobile number, Emergency contact number, Address, Course, Batch time, Discount, Paid fees\nGR-101, 2026-10-01, Aarav Patel, 2004-05-14, B.Com, 9825123456, 9825199999, "Navrangpura, Ahmedabad", "CCC + Tally Prime", 08:00 AM - 09:00 AM, 500, 4000`}
+            placeholder={`GR.No, Admission Date, Student full name, Date of birth, Qualification, Mobile number, Emergency contact number, Address, Course, Batch time, Discount, Paid fees\nGR-101, 01/10/2026, Aarav Patel, 14/05/2004, B.Com, 9825123456, 9825199999, "Navrangpura, Ahmedabad", "CCC + Tally Prime", 08:00 AM - 09:00 AM, 500, 4000`}
             className="w-full p-3 font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-cyan-500 focus:bg-white"
           />
 
@@ -1926,9 +1914,9 @@ export const Students: React.FC = () => {
                   {parsedCsvRows.map((r, i) => (
                     <tr key={i} className="hover:bg-slate-50">
                       <td className="py-2 px-2.5 font-mono font-bold text-cyan-800">{r.grNo}</td>
-                      <td className="py-2 px-2.5">{r.admissionDate}</td>
+                      <td className="py-2 px-2.5">{formatDate(r.admissionDate)}</td>
                       <td className="py-2 px-2.5 font-bold">{r.fullName}</td>
-                      <td className="py-2 px-2.5">{r.dateOfBirth || '—'}</td>
+                      <td className="py-2 px-2.5">{r.dateOfBirth ? formatDate(r.dateOfBirth) : '—'}</td>
                       <td className="py-2 px-2.5">{r.qualification || '—'}</td>
                       <td className="py-2 px-2.5 font-mono">{r.mobile}</td>
                       <td className="py-2 px-2.5 font-mono">{r.emergencyContact || '—'}</td>
@@ -1956,21 +1944,6 @@ export const Students: React.FC = () => {
           )}
         </div>
       </Modal>
-
-      {/* Confirm Reset All Students & Fees */}
-      <ConfirmDialog
-        isOpen={isResetAllConfirmOpen}
-        onClose={() => setIsResetAllConfirmOpen(false)}
-        onConfirm={async () => {
-          await resetAllStudentsAndFees();
-          showToast('All students and fee records have been completely reset!', 'success');
-          setIsResetAllConfirmOpen(false);
-        }}
-        title="Reset All Students & Fees"
-        message="This will permanently delete all student profiles, remove all fee payment history, and release all 14 computer lab workstations. Continue?"
-        confirmText="Yes, Reset All Students & Fees"
-        isDestructive
-      />
 
       {/* Dedicated Cancel Admission Confirmation Dialog */}
       {cancelModalStudent && (

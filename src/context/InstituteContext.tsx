@@ -1072,7 +1072,7 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // Safe archive instead of destructive hard delete
       await updateDoc(doc(db, 'students', id), {
         status: 'inactive',
-        internalNotes: `${current.internalNotes || ''}\n[Archived on ${new Date().toLocaleDateString()}: ${reason}]`,
+        internalNotes: `${current.internalNotes || ''}\n[Archived on ${formatDate(getTodayDateString())}: ${reason}]`,
         updatedAt: new Date().toISOString(),
       });
 
@@ -1533,28 +1533,91 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Permanently delete a single fee payment record from history and adjust student balance
   const deleteFeePayment = async (paymentId: string): Promise<void> => {
     try {
-      const targetPayment = payments.find(p => p.id === paymentId || p.paymentId === paymentId);
+      let targetPayment = payments.find(p => p.id === paymentId || p.paymentId === paymentId);
+      if (!targetPayment) {
+        const directSnap = await getDoc(doc(db, 'feePayments', paymentId));
+        if (directSnap.exists()) {
+          targetPayment = { id: directSnap.id, ...(directSnap.data() as Omit<FeePayment, 'id'>) };
+        }
+      }
       if (!targetPayment) return;
 
+      const docId = targetPayment.id;
+      const now = new Date().toISOString();
+
+      // 1. Delete the receipt document permanently from Firestore first
+      await deleteDoc(doc(db, 'feePayments', docId));
+
+      // 2. Immediately update local payments state
+      setPayments(prev => prev.filter(p => p.id !== docId && p.paymentId !== targetPayment!.paymentId));
+
+      // 3. Adjust the student's paid fees & remaining balance if this was a valid (non-reversed) payment
       if (!targetPayment.isReversal) {
-        const student = students.find(s => s.studentId === targetPayment.studentId);
+        const pidNorm = (targetPayment.studentId || '').trim().toLowerCase();
+        const pNameNorm = (targetPayment.studentName || '').trim().toLowerCase();
+        let student =
+          students.find(
+            s =>
+              (s.studentId || '').trim().toLowerCase() === pidNorm ||
+              (s.grNo || '').trim().toLowerCase() === pidNorm ||
+              s.id === targetPayment!.studentId
+          ) ||
+          (await resolveStudent(targetPayment.studentId)) ||
+          (pNameNorm
+            ? students.find(s => (s.fullName || '').trim().toLowerCase() === pNameNorm) || null
+            : null);
+
         if (student) {
-          const newPaid = Math.max(0, (student.paidAmount || 0) - targetPayment.amount);
-          const newOutstanding = Math.max(0, student.netPayable - newPaid);
+          const remainingStudentPayments = payments.filter(p => {
+            if (p.id === docId || p.paymentId === targetPayment!.paymentId || p.isReversal) {
+              return false;
+            }
+            const sIdNorm = (student!.studentId || '').trim().toLowerCase();
+            const sGrNorm = (student!.grNo || '').trim().toLowerCase();
+            const rowPidNorm = (p.studentId || '').trim().toLowerCase();
+            return rowPidNorm === sIdNorm || (Boolean(sGrNorm) && rowPidNorm === sGrNorm);
+          });
+
+          const subtractedPaid = Math.max(0, (student.paidAmount || 0) - (targetPayment.amount || 0));
+          const newPaid =
+            remainingStudentPayments.length === 0 && (student.paidAmount || 0) <= (targetPayment.amount || 0)
+              ? 0
+              : subtractedPaid;
+          const netPayable = student.netPayable ?? Math.max(0, (student.totalCourseFee || 0) - (student.discount || 0));
+          const newOutstanding = Math.max(0, netPayable - newPaid);
+          const nextReminderDate =
+            newOutstanding > 0
+              ? addOneMonthToDateString(student.admissionDate || getTodayDateString())
+              : '';
+
           await updateDoc(doc(db, 'students', student.id), {
             paidAmount: newPaid,
             outstandingBalance: newOutstanding,
-            updatedAt: new Date().toISOString(),
-          }).catch(() => {});
+            feeReminderDate: nextReminderDate,
+            updatedAt: now,
+          });
+
+          setStudents(prev =>
+            prev.map(s =>
+              s.id === student!.id
+                ? {
+                    ...s,
+                    paidAmount: newPaid,
+                    outstandingBalance: newOutstanding,
+                    feeReminderDate: nextReminderDate,
+                    updatedAt: now,
+                  }
+                : s
+            )
+          );
         }
       }
 
-      await deleteDoc(doc(db, 'feePayments', targetPayment.id));
       await logAudit(
         'FEE_PAYMENT_DELETED',
         'FeePayment',
         targetPayment.receiptNo,
-        `Deleted fee payment receipt ${targetPayment.receiptNo} (₹${targetPayment.amount}) from fee history.`
+        `Permanently deleted fee receipt ${targetPayment.receiptNo} (₹${targetPayment.amount}) for ${targetPayment.studentName} and updated student balance.`
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `feePayments/${paymentId}`);

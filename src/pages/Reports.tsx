@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useInstitute } from '../context/InstituteContext';
 import { useAuth } from '../context/AuthContext';
-import { formatINR, formatDate, getTodayDateString } from '../utils/formatters';
+import { formatINR, formatDate, formatDateTime, getTodayDateString } from '../utils/formatters';
 import { exportToCSV } from '../utils/csvExport';
 import { useToast } from '../components/ui/Toast';
 
@@ -86,7 +86,7 @@ export const Reports: React.FC = () => {
         .map((s) => [s.studentId, s.fullName, s.mobile, s.courseName, s.netPayable, s.paidAmount, s.outstandingBalance]);
     } else if (selectedReport === 'new_admissions') {
       headers = ['Student ID', 'Full Name', 'Admission Date', 'Course', 'Mobile', 'Fee'];
-      rows = students.map((s) => [s.studentId, s.fullName, s.admissionDate, s.courseName, s.mobile, s.netPayable]);
+      rows = students.map((s) => [s.studentId, s.fullName, formatDate(s.admissionDate), s.courseName, s.mobile, s.netPayable]);
     } else if (selectedReport === 'former_students') {
       headers = ['Student ID', 'Full Name', 'Course', 'Status'];
       rows = students
@@ -101,13 +101,13 @@ export const Reports: React.FC = () => {
       headers = ['Receipt No', 'Date', 'Student ID', 'Student Name', 'Amount', 'Payment Mode'];
       rows = payments
         .filter((p) => !p.isReversal)
-        .map((p) => [p.receiptNo, p.paymentDate, p.studentId, p.studentName, p.amount, p.paymentMethod.toUpperCase()]);
+        .map((p) => [p.receiptNo, formatDate(p.paymentDate), p.studentId, p.studentName, p.amount, p.paymentMethod.toUpperCase()]);
     } else if (selectedReport === 'seat_utilization') {
       headers = ['Seat No', 'Status', 'Assigned Student', 'Course', 'Hardware Specs'];
       rows = seats.map((s) => [s.seatNumber, s.status.toUpperCase(), s.assignedStudentName || '—', s.assignedCourseId || '—', s.notes || '']);
     } else {
       headers = ['Entity', 'Details', 'Timestamp'];
-      rows = auditLogs.map((l) => [l.targetEntity, l.details, l.timestamp]);
+      rows = auditLogs.map((l) => [l.targetEntity, l.details, formatDateTime(l.timestamp)]);
     }
 
     exportToCSV(filename, headers, rows);
@@ -391,7 +391,7 @@ export const Reports: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {auditLogs.map((l) => (
                     <tr key={l.id}>
-                      <td className="py-2.5 px-3 text-slate-400">{new Date(l.timestamp).toLocaleString()}</td>
+                      <td className="py-2.5 px-3 text-slate-400">{formatDateTime(l.timestamp)}</td>
                       <td className="py-2.5 px-3 font-mono font-bold text-cyan-800">{l.action}</td>
                       <td className="py-2.5 px-3 font-semibold">{l.performedByName}</td>
                       <td className="py-2.5 px-3 text-slate-700">{l.details}</td>

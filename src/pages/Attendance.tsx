@@ -184,7 +184,7 @@ export const Attendance: React.FC = () => {
       r.studentId,
       r.studentName,
       r.status.toUpperCase(),
-      selectedDate,
+      formatDate(selectedDate),
       currentBatch?.batchName || selectedBatchId,
       r.remarks || '',
     ]);

@@ -13,17 +13,56 @@ export function formatINR(amount: number): string {
 
 export function formatDate(dateString?: string): string {
   if (!dateString) return '-';
+  const raw = String(dateString).trim();
+  if (!raw) return '-';
+
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    return `${ymdMatch[3]}/${ymdMatch[2]}/${ymdMatch[1]}`;
+  }
+
+  const dmyMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmyMatch) {
+    return `${dmyMatch[1].padStart(2, '0')}/${dmyMatch[2].padStart(2, '0')}/${dmyMatch[3]}`;
+  }
+
   try {
-    const date = new Date(dateString);
-    if (isNaN(date.getTime())) return dateString;
-    return new Intl.DateTimeFormat('en-IN', {
+    const date = new Date(raw);
+    if (isNaN(date.getTime())) return raw;
+    return new Intl.DateTimeFormat('en-GB', {
       day: '2-digit',
-      month: 'short',
+      month: '2-digit',
       year: 'numeric',
       timeZone: 'Asia/Kolkata',
     }).format(date);
   } catch {
-    return dateString;
+    return raw;
+  }
+}
+
+export function formatDateTime(dateString?: string): string {
+  if (!dateString) return '-';
+  const raw = String(dateString).trim();
+  if (!raw) return '-';
+
+  try {
+    const date = new Date(raw);
+    if (isNaN(date.getTime())) return formatDate(raw);
+    const datePart = new Intl.DateTimeFormat('en-GB', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    }).format(date);
+    const timePart = new Intl.DateTimeFormat('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata',
+    }).format(date);
+    return `${datePart}, ${timePart}`;
+  } catch {
+    return formatDate(raw);
   }
 }
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldCheck, Search, Filter, Clock, User, Download } from 'lucide-react';
 import { useInstitute } from '../context/InstituteContext';
 import { exportToCSV } from '../utils/csvExport';
+import { formatDateTime } from '../utils/formatters';
 import { useToast } from '../components/ui/Toast';
 
 export const AuditLogs: React.FC = () => {
@@ -28,7 +29,7 @@ export const AuditLogs: React.FC = () => {
     const headers = ['Log ID', 'Timestamp', 'Action', 'Performed By', 'Role', 'Target Entity', 'Details'];
     const rows = filteredLogs.map((l) => [
       l.logId,
-      l.timestamp,
+      formatDateTime(l.timestamp),
       l.action,
       l.performedByName,
       l.performedByRole,
@@ -114,7 +115,7 @@ export const AuditLogs: React.FC = () => {
                 filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50 transition">
                     <td className="py-3 px-4 text-slate-500 whitespace-nowrap font-mono text-[11px]">
-                      {new Date(log.timestamp).toLocaleString()}
+                      {formatDateTime(log.timestamp)}
                     </td>
                     <td className="py-3 px-4 font-mono font-bold text-cyan-800">
                       {log.action}
