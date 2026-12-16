@@ -37,7 +37,12 @@ import {
   getCurrentMonthName,
   getStudentFeeReminderInfo,
 } from '../utils/formatters';
-import { findStudentForPayment, buildFeeReceiptWhatsAppUrl, ReceiptFormat } from '../utils/receiptWhatsapp';
+import {
+  findStudentForPayment,
+  buildFeeReceiptWhatsAppUrl,
+  ReceiptFormat,
+  parseSavedReceiptFormat,
+} from '../utils/receiptWhatsapp';
 import {
   preloadReceiptLogo,
   canNativeSharePdfFile,
@@ -88,13 +93,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onOpenAddStude
     preloadReceiptLogo(settings.logoUrl);
   }, [settings.logoUrl]);
 
-  const savedReceiptFormat: ReceiptFormat = (() => {
-    try {
-      return localStorage.getItem('tv_receipt_format') === 'classic' ? 'classic' : 'statement';
-    } catch {
-      return 'statement';
-    }
-  })();
+  const savedReceiptFormat: ReceiptFormat = parseSavedReceiptFormat();
 
   const today = getTodayDateString();
 

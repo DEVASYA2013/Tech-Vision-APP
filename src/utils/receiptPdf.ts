@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { FeePayment, InstituteSettings, Student } from '../types';
-import { formatDate, numberToWordsINR, getStudentFeeReminderInfo } from './formatters';
+import { formatDate, numberToWordsINR } from './formatters';
 import { computeReceiptLedgerSummary, ReceiptFormat } from './receiptWhatsapp';
 
 function formatRsPDF(amount: number): string {
@@ -22,7 +22,7 @@ function sanitizeFilePart(value: string): string {
 const logoCache = new Map<string, string | null>();
 
 /**
- * Loads an image URL (e.g. /logo.png or data URL) into a PNG data URL for jsPDF.
+ * Loads an image URL (e.g. /logo.png or data URL) into a PNG data URL for jsPDF & Canvas.
  * Cached in memory so repeated PDF generation preserves browser user activation.
  */
 async function loadLogoDataUrl(src?: string): Promise<string | null> {
@@ -40,7 +40,7 @@ async function loadLogoDataUrl(src?: string): Promise<string | null> {
     const timer = window.setTimeout(() => {
       logoCache.set(src, null);
       resolve(null);
-    }, 900);
+    }, 1200);
 
     img.onload = () => {
       window.clearTimeout(timer);
@@ -93,6 +93,15 @@ export function preloadReceiptLogo(src?: string): void {
   }
 }
 
+async function loadImageElement(dataUrl: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 export function generateFeeReceiptPdfSync(
   payment: FeePayment,
   student: Student | undefined,
@@ -131,20 +140,13 @@ export function generateFeeReceiptPdfSync(
       ? explicitLogoDataUrl
       : getCachedLogoDataUrl(settings.logoUrl || '/logo.png');
 
-  if (format === 'statement') {
-    // =========================================================================
-    // FORMAT 2: EXECUTIVE FEE STATEMENT RECEIPT
-    // =========================================================================
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(margin - 2, 10, contentWidth + 4, 244, 3, 3, 'S');
-
-    // Clean top accent bar (slate-900 + emerald edge)
-    doc.setFillColor(15, 23, 42);
+  // Shared Royal Blue Palette
+  const drawBlueHeader = (badgeText: string) => {
+    doc.setFillColor(30, 58, 138); // blue-900
     doc.roundedRect(margin - 2, 10, contentWidth + 4, 36, 3, 3, 'F');
     doc.rect(margin - 2, 34, contentWidth + 4, 12, 'F');
-    doc.setFillColor(16, 185, 129);
-    doc.rect(margin - 2, 46, contentWidth + 4, 1.5, 'F');
+    doc.setFillColor(56, 189, 248); // sky-400
+    doc.rect(margin - 2, 46, contentWidth + 4, 1.8, 'F');
 
     let titleStartX = margin + 4;
     if (logoDataUrl) {
@@ -163,81 +165,341 @@ export function generateFeeReceiptPdfSync(
     doc.setFontSize(15.5);
     doc.text(instituteName.toUpperCase(), titleStartX, 21.5);
 
-    doc.setTextColor(103, 232, 249);
+    doc.setTextColor(186, 230, 253); // sky-200
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.2);
     doc.text(tagline.slice(0, 72), titleStartX, 26.8);
 
-    doc.setTextColor(203, 213, 225);
+    doc.setTextColor(219, 234, 254); // blue-100
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.4);
     const addrLines = doc.splitTextToSize(address, 92);
     doc.text(addrLines.slice(0, 2), titleStartX, 31.8);
     doc.text(`Ph: ${phone}  |  Web: ${website}`, titleStartX, 40.8);
 
-    // Right Document Header Block
     const badgeW = 50;
     const badgeX = pageWidth - margin - badgeW - 2;
-    doc.setFillColor(16, 185, 129);
+    doc.setFillColor(56, 189, 248);
     doc.roundedRect(badgeX, 15, badgeW, 7.5, 1.5, 1.5, 'F');
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(23, 37, 84); // blue-950
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text('FEE STATEMENT RECEIPT', badgeX + badgeW / 2, 20, { align: 'center' });
+    doc.setFontSize(7.8);
+    doc.text(badgeText, badgeX + badgeW / 2, 20, { align: 'center' });
 
-    doc.setTextColor(248, 250, 252);
+    doc.setTextColor(255, 255, 255);
     doc.setFont('courier', 'bold');
     doc.setFontSize(10.5);
     doc.text(payment.receiptNo, badgeX + badgeW / 2, 29, { align: 'center' });
 
-    doc.setTextColor(148, 163, 184);
+    doc.setTextColor(219, 234, 254);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.text(`Date: ${formatDate(payment.paymentDate)}`, badgeX + badgeW / 2, 35, { align: 'center' });
+  };
 
-    // Student & Payment Metadata Grid
-    let y = 53;
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(226, 232, 240);
+  const drawBlueStudentGrid = (startY: number) => {
+    doc.setFillColor(239, 246, 255); // blue-50
+    doc.setDrawColor(191, 219, 254); // blue-200
     doc.setLineWidth(0.35);
-    doc.roundedRect(margin + 2, y, contentWidth - 4, 38, 2, 2, 'FD');
+    doc.roundedRect(margin + 2, startY, contentWidth - 4, 38, 2, 2, 'FD');
 
     const midX = margin + contentWidth / 2;
-    doc.line(midX, y + 4, midX, y + 34);
+    doc.line(midX, startY + 4, midX, startY + 34);
 
     const drawMeta = (label: string, val: string, x: number, rowY: number, maxW = 78) => {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.2);
-      doc.setTextColor(100, 116, 139);
+      doc.setTextColor(29, 78, 216); // blue-700
       doc.text(label.toUpperCase(), x, rowY);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.2);
-      doc.setTextColor(15, 23, 42);
+      doc.setTextColor(23, 37, 84); // blue-950
       const clipped = doc.splitTextToSize(val || '—', maxW)[0] || '—';
       doc.text(clipped, x, rowY + 4.2);
     };
 
-    drawMeta('Student Name', studentName, margin + 6, y + 7, 80);
-    drawMeta('GR.No / Student ID', studentGr, margin + 6, y + 17.5, 42);
-    drawMeta('Mobile Number', studentMobile, margin + 50, y + 17.5, 36);
-    drawMeta('Course & Batch', `${courseName} (${batchName})`, margin + 6, y + 28, 80);
+    drawMeta('Student Name', studentName, margin + 6, startY + 7, 80);
+    drawMeta('GR.No / Student ID', studentGr, margin + 6, startY + 17.5, 42);
+    drawMeta('Mobile Number', studentMobile, margin + 50, startY + 17.5, 36);
+    drawMeta('Course & Batch', `${courseName} (${batchName})`, margin + 6, startY + 28, 80);
 
-    drawMeta('Receipt Number', payment.receiptNo, midX + 5, y + 7, 42);
-    drawMeta('Payment Date', formatDate(payment.paymentDate), midX + 48, y + 7, 36);
-    drawMeta('Payment Mode', paymentMode, midX + 5, y + 17.5, 42);
-    drawMeta('Transaction / Ref ID', payment.transactionRef || 'Counter Receipt', midX + 48, y + 17.5, 36);
-    drawMeta('Received By', 'Pinky Panchal (Founder)', midX + 5, y + 28, 80);
+    drawMeta('Receipt Number', payment.receiptNo, midX + 5, startY + 7, 42);
+    drawMeta('Payment Date', formatDate(payment.paymentDate), midX + 48, startY + 7, 36);
+    drawMeta('Payment Mode', paymentMode, midX + 5, startY + 17.5, 42);
+    drawMeta('Transaction / Ref ID', payment.transactionRef || 'Counter Receipt', midX + 48, startY + 17.5, 36);
+    drawMeta('Received By', 'Pinky Panchal (Founder)', midX + 5, startY + 28, 80);
+  };
+
+  const drawNextPaymentDueBox = (startY: number): number => {
+    if (ledger.remainingFees <= 0 || ledger.nextPaymentDates.length === 0) return startY;
+
+    doc.setFillColor(254, 243, 199); // amber-100 highlight
+    doc.setDrawColor(245, 158, 11); // amber-500 border
+    doc.setLineWidth(0.5);
+    doc.roundedRect(margin + 2, startY, contentWidth - 4, 15, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(146, 64, 14); // amber-900
+    doc.text('NEXT PAYMENT DUE DATE(S)', margin + 6, startY + 5.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(185, 28, 28); // red-700
+    doc.text(`Remaining: ${formatRsPDF(ledger.remainingFees)}`, margin + 6, startY + 11.2);
+
+    // Highlighted blue pill for immediate next due date + upcoming dates
+    const firstDate = ledger.nextPaymentDates[0];
+    const otherDates = ledger.nextPaymentDates.slice(1);
+    const pillW = 39;
+    const rightEnd = pageWidth - margin - 6;
+
+    if (otherDates.length > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(30, 58, 138); // blue-900
+      const othersText = otherDates.join('   |   ');
+      doc.text(othersText, rightEnd, startY + 9.2, { align: 'right' });
+      const othersWidth = doc.getTextWidth(othersText);
+      const pillX = rightEnd - othersWidth - pillW - 5;
+      doc.setFillColor(29, 78, 216); // blue-700
+      doc.roundedRect(pillX, startY + 3.5, pillW, 8, 1.5, 1.5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(8);
+      doc.text(`Due: ${firstDate}`, pillX + pillW / 2, startY + 8.8, { align: 'center' });
+    } else {
+      const pillX = rightEnd - pillW;
+      doc.setFillColor(29, 78, 216);
+      doc.roundedRect(pillX, startY + 3.5, pillW, 8, 1.5, 1.5, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(8);
+      doc.text(`Due: ${firstDate}`, pillX + pillW / 2, startY + 8.8, { align: 'center' });
+    }
+
+    return startY + 19;
+  };
+
+  const drawBlueFooterAndSignatures = (stampY: number, sigY: number, footerY: number) => {
+    if (payment.isReversal) {
+      doc.setDrawColor(220, 38, 38);
+      doc.setTextColor(220, 38, 38);
+    } else {
+      doc.setDrawColor(29, 78, 216); // blue-700
+      doc.setTextColor(29, 78, 216);
+    }
+    doc.setLineWidth(0.7);
+    doc.roundedRect(pageWidth / 2 - 16, stampY - 7, 32, 11, 2, 2, 'S');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(payment.isReversal ? 'REVERSED' : 'PAID', pageWidth / 2, stampY + 0.5, {
+      align: 'center',
+    });
+
+    doc.setDrawColor(147, 197, 253); // blue-300
+    doc.setLineWidth(0.35);
+    doc.line(margin + 6, sigY, margin + 58, sigY);
+    doc.line(pageWidth - margin - 58, sigY, pageWidth - margin - 6, sigY);
+
+    doc.setTextColor(23, 37, 84); // blue-950
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('Pinky Panchal (Founder)', margin + 32, sigY - 2, { align: 'center' });
+    doc.text(instituteName, pageWidth - margin - 32, sigY - 2, { align: 'center' });
+
+    doc.setTextColor(30, 64, 175); // blue-800
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.text('Authorized Receiver', margin + 32, sigY + 4, { align: 'center' });
+    doc.text('Institute Seal & Signatory', pageWidth - margin - 32, sigY + 4, { align: 'center' });
+
+    doc.setDrawColor(191, 219, 254);
+    doc.line(margin + 2, footerY - 6, pageWidth - margin - 2, footerY - 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(30, 64, 175);
+    doc.text(
+      `Thank you for learning with ${instituteName}!  •  Email: ${email}  •  Ph: ${phone}`,
+      pageWidth / 2,
+      footerY,
+      { align: 'center' }
+    );
+  };
+
+  if (format === 'executive_blue') {
+    // =========================================================================
+    // FORMAT 2: EXECUTIVE BLUE PRO (KPI Band + Installment History)
+    // =========================================================================
+    doc.setDrawColor(191, 219, 254);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(margin - 2, 10, contentWidth + 4, 248, 3, 3, 'S');
+    drawBlueHeader('EXECUTIVE BLUE RECEIPT');
+
+    // 3-Card Blue KPI Strip
+    let y = 52;
+    const kpiW = (contentWidth - 8) / 3;
+    const kpis = [
+      {
+        title: 'NET COURSE FEE',
+        val: formatRsPDF(ledger.netCourseFee),
+        sub:
+          ledger.discount > 0
+            ? `Gross ${formatRsPDF(ledger.grossCourseFee)} - Disc ${formatRsPDF(ledger.discount)}`
+            : courseName,
+        fill: [239, 246, 255] as const,
+        border: [191, 219, 254] as const,
+        titleClr: [29, 78, 216] as const,
+        valClr: [23, 37, 84] as const,
+        subClr: [59, 130, 246] as const,
+      },
+      {
+        title: 'TOTAL PAID (INCL. THIS)',
+        val: formatRsPDF(ledger.totalPaidIncludingThis),
+        sub: ledger.totalPaidFormulaPDF,
+        fill: [29, 78, 216] as const,
+        border: [30, 64, 175] as const,
+        titleClr: [186, 230, 253] as const,
+        valClr: [255, 255, 255] as const,
+        subClr: [224, 242, 254] as const,
+      },
+      {
+        title: 'REMAINING BALANCE FEES',
+        val: ledger.remainingFees > 0 ? formatRsPDF(ledger.remainingFees) : 'Rs. 0/- (Cleared)',
+        sub: ledger.remainingFees > 0 ? 'Balance Pending' : 'Course Fee Cleared',
+        fill: ledger.remainingFees > 0 ? ([255, 241, 242] as const) : ([240, 253, 244] as const),
+        border: ledger.remainingFees > 0 ? ([254, 205, 211] as const) : ([187, 247, 208] as const),
+        titleClr: ledger.remainingFees > 0 ? ([190, 18, 60] as const) : ([21, 128, 61] as const),
+        valClr: ledger.remainingFees > 0 ? ([220, 38, 38] as const) : ([5, 150, 105] as const),
+        subClr: ledger.remainingFees > 0 ? ([190, 18, 60] as const) : ([21, 128, 61] as const),
+      },
+    ];
+
+    kpis.forEach((box, idx) => {
+      const bx = margin + 2 + idx * (kpiW + 2);
+      doc.setFillColor(box.fill[0], box.fill[1], box.fill[2]);
+      doc.setDrawColor(box.border[0], box.border[1], box.border[2]);
+      doc.roundedRect(bx, y, kpiW, 20, 2, 2, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.8);
+      doc.setTextColor(box.titleClr[0], box.titleClr[1], box.titleClr[2]);
+      doc.text(box.title, bx + 3.5, y + 5);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(box.valClr[0], box.valClr[1], box.valClr[2]);
+      doc.text(box.val, bx + 3.5, y + 11.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(box.subClr[0], box.subClr[1], box.subClr[2]);
+      doc.text(doc.splitTextToSize(box.sub, kpiW - 7)[0] || box.sub, bx + 3.5, y + 16.8);
+    });
+
+    y += 24;
+    drawBlueStudentGrid(y);
+    y += 44;
+
+    // Installment History Table
+    doc.setTextColor(23, 37, 84);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text('INSTALLMENT HISTORY & THIS RECEIPT', margin + 2, y);
+    y += 3;
+
+    doc.setFillColor(30, 58, 138);
+    doc.rect(margin + 2, y, contentWidth - 4, 8.5, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('RECEIPT / INSTALLMENT', margin + 6, y + 5.6);
+    doc.text('DATE', margin + 74, y + 5.6);
+    doc.text('MODE', margin + 108, y + 5.6);
+    doc.text('AMOUNT', pageWidth - margin - 6, y + 5.6, { align: 'right' });
+    y += 8.5;
+
+    const historyItems =
+      ledger.installmentHistory.length > 0
+        ? ledger.installmentHistory.slice(-5)
+        : [
+            {
+              receiptNo: payment.receiptNo,
+              date: payment.paymentDate,
+              method: paymentMode,
+              amount: payment.amount,
+              isCurrent: true,
+            },
+          ];
+
+    historyItems.forEach((item) => {
+      const rh = 10.5;
+      if (item.isCurrent) {
+        doc.setFillColor(239, 246, 255);
+      } else {
+        doc.setFillColor(255, 255, 255);
+      }
+      doc.setDrawColor(191, 219, 254);
+      doc.rect(margin + 2, y, contentWidth - 4, rh, 'FD');
+
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(23, 37, 84);
+      doc.text(item.isCurrent ? `${item.receiptNo} (THIS RECEIPT)` : item.receiptNo, margin + 6, y + 6.8);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(30, 64, 175);
+      doc.text(formatDate(item.date), margin + 74, y + 6.8);
+      doc.text(item.method.slice(0, 14), margin + 108, y + 6.8);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      if (item.isCurrent) {
+        doc.setTextColor(29, 78, 216);
+      } else {
+        doc.setTextColor(51, 65, 85);
+      }
+      doc.text(formatRsPDF(item.amount), pageWidth - margin - 6, y + 6.8, { align: 'right' });
+      y += rh;
+    });
+
+    // Amount in words
+    y += 4;
+    doc.setFillColor(239, 246, 255);
+    doc.setDrawColor(191, 219, 254);
+    doc.roundedRect(margin + 2, y, contentWidth - 4, 13, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(29, 78, 216);
+    doc.text('THIS RECEIPT AMOUNT IN WORDS:', margin + 6, y + 5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(23, 37, 84);
+    doc.text(numberToWordsINR(payment.amount), margin + 6, y + 10);
+    y += 17;
+
+    y = drawNextPaymentDueBox(y);
+
+    const stampY = Math.max(y + 8, 215);
+    drawBlueFooterAndSignatures(stampY, 238, 253);
+  } else if (format === 'statement') {
+    // =========================================================================
+    // FORMAT 1 (DEFAULT): BLUE FEE STATEMENT RECEIPT
+    // =========================================================================
+    doc.setDrawColor(191, 219, 254);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(margin - 2, 10, contentWidth + 4, 248, 3, 3, 'S');
+    drawBlueHeader('FEE STATEMENT RECEIPT');
+    drawBlueStudentGrid(53);
 
     // Fee Statement Ledger Table
-    y += 45;
-    doc.setTextColor(15, 23, 42);
+    let y = 98;
+    doc.setTextColor(23, 37, 84);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.text('COURSE FEE STATEMENT & PAYMENT BREAKDOWN', margin + 2, y);
     y += 3;
 
-    // Table Header
-    doc.setFillColor(15, 23, 42);
+    doc.setFillColor(30, 58, 138); // blue-900
     doc.rect(margin + 2, y, contentWidth - 4, 8.5, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
@@ -256,15 +518,17 @@ export function generateFeeReceiptPdfSync(
         border?: readonly [number, number, number];
         amountColor?: readonly [number, number, number];
         titleColor?: readonly [number, number, number];
+        detailColor?: readonly [number, number, number];
         boldRow?: boolean;
         rowHeight?: number;
       }
     ) => {
-      const rh = opts?.rowHeight || 13;
+      const rh = opts?.rowHeight || 12.5;
       const bg = opts?.bg || [255, 255, 255];
-      const border = opts?.border || [226, 232, 240];
-      const amountColor = opts?.amountColor || [15, 23, 42];
-      const titleColor = opts?.titleColor || [15, 23, 42];
+      const border = opts?.border || [191, 219, 254];
+      const amountColor = opts?.amountColor || [23, 37, 84];
+      const titleColor = opts?.titleColor || [23, 37, 84];
+      const detailColor = opts?.detailColor || [30, 64, 175];
 
       doc.setFillColor(bg[0], bg[1], bg[2]);
       doc.setDrawColor(border[0], border[1], border[2]);
@@ -277,7 +541,7 @@ export function generateFeeReceiptPdfSync(
 
       doc.setFont('helvetica', opts?.boldRow ? 'bold' : 'normal');
       doc.setFontSize(8.2);
-      doc.setTextColor(71, 85, 105);
+      doc.setTextColor(detailColor[0], detailColor[1], detailColor[2]);
       const detailClip = doc.splitTextToSize(detail, 76)[0] || detail;
       doc.text(detailClip, margin + 78, y + rh / 2 + 1.2);
 
@@ -295,7 +559,7 @@ export function generateFeeReceiptPdfSync(
         : `${courseName} Payable Fee`;
 
     drawLedgerRow('1. Net Course Fee', netFeeDetail, formatRsPDF(ledger.netCourseFee), {
-      bg: [248, 250, 252],
+      bg: [239, 246, 255],
     });
 
     drawLedgerRow(
@@ -303,7 +567,8 @@ export function generateFeeReceiptPdfSync(
       ledger.previouslyPaid > 0
         ? 'Total paid prior to this receipt'
         : 'No previous fee installment',
-      formatRsPDF(ledger.previouslyPaid)
+      formatRsPDF(ledger.previouslyPaid),
+      { detailColor: [71, 85, 105] }
     );
 
     drawLedgerRow(
@@ -311,7 +576,8 @@ export function generateFeeReceiptPdfSync(
       payment.remarks ? payment.remarks : `Current payment via ${paymentMode}`,
       payment.isReversal ? `${formatRsPDF(payment.amount)} (Reversed)` : formatRsPDF(ledger.thisReceiptAmount),
       {
-        amountColor: payment.isReversal ? [220, 38, 38] : [5, 150, 105],
+        amountColor: payment.isReversal ? [220, 38, 38] : [29, 78, 216],
+        detailColor: [71, 85, 105],
       }
     );
 
@@ -320,12 +586,13 @@ export function generateFeeReceiptPdfSync(
       ledger.totalPaidFormulaPDF,
       formatRsPDF(ledger.totalPaidIncludingThis),
       {
-        bg: [236, 253, 245],
-        border: [167, 243, 208],
-        titleColor: [6, 95, 70],
-        amountColor: [5, 150, 105],
+        bg: [219, 234, 254], // blue-100
+        border: [147, 197, 253], // blue-300
+        titleColor: [30, 58, 138],
+        detailColor: [29, 78, 216],
+        amountColor: [29, 78, 216],
         boldRow: true,
-        rowHeight: 14,
+        rowHeight: 13.5,
       }
     );
 
@@ -339,190 +606,44 @@ export function generateFeeReceiptPdfSync(
         bg: ledger.remainingFees > 0 ? [255, 241, 242] : [240, 253, 244],
         border: ledger.remainingFees > 0 ? [254, 205, 211] : [187, 247, 208],
         titleColor: ledger.remainingFees > 0 ? [159, 18, 57] : [22, 101, 52],
+        detailColor: ledger.remainingFees > 0 ? [190, 18, 60] : [21, 128, 61],
         amountColor: ledger.remainingFees > 0 ? [220, 38, 38] : [5, 150, 105],
         boldRow: true,
-        rowHeight: 14,
+        rowHeight: 13.5,
       }
     );
 
     // Amount in words box
     y += 4;
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(226, 232, 240);
+    doc.setFillColor(239, 246, 255);
+    doc.setDrawColor(191, 219, 254);
     doc.roundedRect(margin + 2, y, contentWidth - 4, 13, 1.5, 1.5, 'FD');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
+    doc.setTextColor(29, 78, 216);
     doc.text('THIS RECEIPT AMOUNT IN WORDS:', margin + 6, y + 5);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(23, 37, 84);
     doc.text(numberToWordsINR(payment.amount), margin + 6, y + 10);
     y += 17;
 
-    if (student && ledger.remainingFees > 0) {
-      const reminder = getStudentFeeReminderInfo(student, allPayments.length > 0 ? allPayments : [payment]);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.2);
-      doc.setTextColor(180, 83, 9);
-      doc.text(
-        `Note: Next monthly installment due date: ${formatDate(reminder.reminderDate)}`,
-        margin + 2,
-        y
-      );
-      y += 6;
-    }
+    y = drawNextPaymentDueBox(y);
 
-    // PAID / REVERSED Stamp Seal
-    const stampY = Math.max(y + 10, 206);
-    if (payment.isReversal) {
-      doc.setDrawColor(220, 38, 38);
-      doc.setTextColor(220, 38, 38);
-    } else {
-      doc.setDrawColor(16, 185, 129);
-      doc.setTextColor(5, 150, 105);
-    }
-    doc.setLineWidth(0.7);
-    doc.roundedRect(pageWidth / 2 - 16, stampY - 7, 32, 11, 2, 2, 'S');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text(payment.isReversal ? 'REVERSED' : 'PAID', pageWidth / 2, stampY + 0.5, {
-      align: 'center',
-    });
-
-    // Signatures Row
-    const sigY = 232;
-    doc.setDrawColor(148, 163, 184);
-    doc.setLineWidth(0.35);
-    doc.line(margin + 6, sigY, margin + 58, sigY);
-    doc.line(pageWidth - margin - 58, sigY, pageWidth - margin - 6, sigY);
-
-    doc.setTextColor(15, 23, 42);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text('Pinky Panchal (Founder)', margin + 32, sigY - 2, {
-      align: 'center',
-    });
-    doc.text(instituteName, pageWidth - margin - 32, sigY - 2, { align: 'center' });
-
-    doc.setTextColor(100, 116, 139);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.text('Authorized Receiver', margin + 32, sigY + 4, { align: 'center' });
-    doc.text('Institute Seal & Signatory', pageWidth - margin - 32, sigY + 4, { align: 'center' });
-
-    // Footer Bar
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin + 2, 242, pageWidth - margin - 2, 242);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `Thank you for learning with ${instituteName}!  •  Email: ${email}  •  Ph: ${phone}`,
-      pageWidth / 2,
-      248,
-      { align: 'center' }
-    );
+    const stampY = Math.max(y + 8, 215);
+    drawBlueFooterAndSignatures(stampY, 238, 253);
   } else {
     // =========================================================================
-    // FORMAT 1: CLASSIC RECEIPT
+    // FORMAT 3: BLUE CLASSIC RECEIPT
     // =========================================================================
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(margin - 2, 10, contentWidth + 4, 208, 3, 3, 'S');
+    doc.setDrawColor(191, 219, 254);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(margin - 2, 10, contentWidth + 4, 224, 3, 3, 'S');
+    drawBlueHeader('OFFICIAL FEE RECEIPT');
+    drawBlueStudentGrid(53);
 
-    doc.setFillColor(15, 23, 42);
-    doc.roundedRect(margin - 2, 10, contentWidth + 4, 38, 3, 3, 'F');
-    doc.rect(margin - 2, 36, contentWidth + 4, 12, 'F');
-
-    doc.setFillColor(16, 185, 129);
-    doc.rect(margin - 2, 48, contentWidth + 4, 1.5, 'F');
-
-    let titleStartX = margin + 4;
-    if (logoDataUrl) {
-      try {
-        doc.setFillColor(255, 255, 255);
-        doc.roundedRect(margin + 3, 15.5, 22, 22, 2.5, 2.5, 'F');
-        doc.addImage(logoDataUrl, 'PNG', margin + 4.5, 17, 19, 19);
-        titleStartX = margin + 29;
-      } catch {
-        titleStartX = margin + 4;
-      }
-    }
-
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(16);
-    doc.text(instituteName.toUpperCase(), titleStartX, 22);
-
-    doc.setTextColor(103, 232, 249);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text(tagline.slice(0, 72), titleStartX, 27.5);
-
-    doc.setTextColor(203, 213, 225);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    const addressLines = doc.splitTextToSize(address, 96);
-    doc.text(addressLines.slice(0, 2), titleStartX, 33);
-    doc.text(`Ph: ${phone}  |  Web: ${website}`, titleStartX, 42);
-
-    const badgeW = 46;
-    const badgeX = pageWidth - margin - badgeW - 2;
-    doc.setFillColor(16, 185, 129);
-    doc.roundedRect(badgeX, 15.5, badgeW, 7.5, 1.5, 1.5, 'F');
-    doc.setTextColor(15, 23, 42);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text('OFFICIAL FEE RECEIPT', badgeX + badgeW / 2, 20.5, { align: 'center' });
-
-    doc.setTextColor(248, 250, 252);
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(10);
-    doc.text(payment.receiptNo, badgeX + badgeW / 2, 29.5, { align: 'center' });
-
-    doc.setTextColor(148, 163, 184);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text(`Date: ${formatDate(payment.paymentDate)}`, badgeX + badgeW / 2, 35.5, {
-      align: 'center',
-    });
-
-    let y = 55;
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(margin + 2, y, contentWidth - 4, 42, 2, 2, 'FD');
-
-    const midX = margin + contentWidth / 2;
-    doc.line(midX, y + 4, midX, y + 38);
-
-    const drawField = (label: string, val: string, x: number, rowY: number, maxW = 76) => {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(label.toUpperCase(), x, rowY);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.setTextColor(15, 23, 42);
-      const clipped = doc.splitTextToSize(val || '—', maxW)[0] || '—';
-      doc.text(clipped, x, rowY + 4.3);
-    };
-
-    drawField('Received With Thanks From', studentName, margin + 6, y + 7.5, 80);
-    drawField('GR.No / Student ID', studentGr, margin + 6, y + 18.5, 42);
-    drawField('Student Mobile', studentMobile, margin + 50, y + 18.5, 36);
-    drawField('Enrolled Course & Batch', `${courseName} (${batchName})`, margin + 6, y + 29.5, 80);
-
-    drawField('Receipt Number', payment.receiptNo, midX + 5, y + 7.5, 42);
-    drawField('Payment Date', formatDate(payment.paymentDate), midX + 48, y + 7.5, 36);
-    drawField('Payment Mode', paymentMode, midX + 5, y + 18.5, 42);
-    drawField('Ref / Transaction ID', payment.transactionRef || 'Counter Receipt', midX + 48, y + 18.5, 36);
-    drawField('Received By', 'Pinky Panchal (Founder)', midX + 5, y + 29.5, 80);
-
-    y += 49;
-    doc.setFillColor(15, 23, 42);
+    let y = 98;
+    doc.setFillColor(30, 58, 138);
     doc.rect(margin + 2, y, contentWidth - 4, 8.5, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
@@ -532,50 +653,51 @@ export function generateFeeReceiptPdfSync(
 
     y += 8.5;
     doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(226, 232, 240);
-    doc.rect(margin + 2, y, contentWidth - 4, 24, 'FD');
+    doc.setDrawColor(191, 219, 254);
+    doc.rect(margin + 2, y, contentWidth - 4, 22, 'FD');
 
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(23, 37, 84);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.text(`Course Tuition & Practical Lab Fee — ${courseName}`, margin + 6, y + 8);
+    doc.text(`Course Tuition & Practical Lab Fee — ${courseName}`, margin + 6, y + 7.5);
 
-    doc.setTextColor(71, 85, 105);
+    doc.setTextColor(30, 64, 175);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     const remarkText = payment.remarks
       ? `Remarks: ${payment.remarks}`
       : `Fee payment recorded via ${paymentMode}`;
-    doc.text(doc.splitTextToSize(remarkText, 122)[0] || remarkText, margin + 6, y + 14.5);
+    doc.text(doc.splitTextToSize(remarkText, 122)[0] || remarkText, margin + 6, y + 14);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
-    doc.setTextColor(5, 150, 105);
+    doc.setTextColor(29, 78, 216);
     doc.text(formatRsPDF(payment.amount), pageWidth - margin - 6, y + 11, { align: 'right' });
 
-    y += 24;
-    doc.setFillColor(236, 253, 245);
-    doc.setDrawColor(167, 243, 208);
+    y += 22;
+    doc.setFillColor(239, 246, 255);
+    doc.setDrawColor(147, 197, 253);
     doc.rect(margin + 2, y, contentWidth - 4, 15, 'FD');
 
-    doc.setTextColor(6, 95, 70);
+    doc.setTextColor(29, 78, 216);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.text('AMOUNT IN WORDS:', margin + 6, y + 6);
+    doc.setTextColor(23, 37, 84);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.text(numberToWordsINR(payment.amount), margin + 6, y + 11.5);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
-    doc.setTextColor(6, 78, 59);
+    doc.setTextColor(30, 58, 138);
     doc.text(`TOTAL PAID: ${formatRsPDF(payment.amount)}`, pageWidth - margin - 6, y + 9.5, {
       align: 'right',
     });
 
-    y += 22;
+    y += 21;
     if (student) {
-      doc.setTextColor(51, 65, 85);
+      doc.setTextColor(30, 58, 138);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.text('STUDENT FEE ACCOUNT SUMMARY', margin + 2, y);
@@ -583,9 +705,9 @@ export function generateFeeReceiptPdfSync(
 
       const colW = (contentWidth - 4) / 4;
       const summaryBoxes = [
-        { label: 'Net Course Fee', value: formatRsPDF(ledger.netCourseFee), color: [15, 23, 42] as const },
-        { label: 'Discount Allowed', value: formatRsPDF(ledger.discount), color: [71, 85, 105] as const },
-        { label: 'Total Paid (Incl. This)', value: formatRsPDF(ledger.totalPaidIncludingThis), color: [5, 150, 105] as const },
+        { label: 'Net Course Fee', value: formatRsPDF(ledger.netCourseFee), color: [23, 37, 84] as const },
+        { label: 'Discount Allowed', value: formatRsPDF(ledger.discount), color: [30, 64, 175] as const },
+        { label: 'Total Paid (Incl. This)', value: formatRsPDF(ledger.totalPaidIncludingThis), color: [29, 78, 216] as const },
         {
           label: 'Remaining Balance',
           value: ledger.remainingFees > 0 ? formatRsPDF(ledger.remainingFees) : 'Rs. 0 (Cleared)',
@@ -595,83 +717,28 @@ export function generateFeeReceiptPdfSync(
 
       summaryBoxes.forEach((box, idx) => {
         const bx = margin + 2 + idx * colW;
-        doc.setFillColor(248, 250, 252);
-        doc.setDrawColor(226, 232, 240);
-        doc.rect(bx, y, colW, 16, 'FD');
+        doc.setFillColor(239, 246, 255);
+        doc.setDrawColor(191, 219, 254);
+        doc.rect(bx, y, colW, 15, 'FD');
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(7);
-        doc.setTextColor(100, 116, 139);
+        doc.setTextColor(29, 78, 216);
         doc.text(box.label.toUpperCase(), bx + 3, y + 5.5);
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9.5);
         doc.setTextColor(box.color[0], box.color[1], box.color[2]);
-        doc.text(box.value, bx + 3, y + 12);
+        doc.text(box.value, bx + 3, y + 11.5);
       });
 
-      y += 20;
-      if (ledger.remainingFees > 0) {
-        const reminder = getStudentFeeReminderInfo(student, allPayments.length > 0 ? allPayments : [payment]);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(180, 83, 9);
-        doc.text(
-          `Note: Next monthly installment due date: ${formatDate(reminder.reminderDate)}`,
-          margin + 2,
-          y
-        );
-        y += 6;
-      }
+      y += 19;
     }
 
-    const stampY = Math.max(y + 6, 172);
-    if (payment.isReversal) {
-      doc.setDrawColor(220, 38, 38);
-      doc.setTextColor(220, 38, 38);
-    } else {
-      doc.setDrawColor(16, 185, 129);
-      doc.setTextColor(5, 150, 105);
-    }
-    doc.setLineWidth(0.7);
-    doc.roundedRect(pageWidth / 2 - 16, stampY - 7, 32, 11, 2, 2, 'S');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text(payment.isReversal ? 'REVERSED' : 'PAID', pageWidth / 2, stampY + 0.5, {
-      align: 'center',
-    });
+    y = drawNextPaymentDueBox(y);
 
-    const sigY = 198;
-    doc.setDrawColor(148, 163, 184);
-    doc.setLineWidth(0.35);
-    doc.line(margin + 6, sigY, margin + 58, sigY);
-    doc.line(pageWidth - margin - 58, sigY, pageWidth - margin - 6, sigY);
-
-    doc.setTextColor(15, 23, 42);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.text('Pinky Panchal (Founder)', margin + 32, sigY - 2, {
-      align: 'center',
-    });
-    doc.text(instituteName, pageWidth - margin - 32, sigY - 2, { align: 'center' });
-
-    doc.setTextColor(100, 116, 139);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.text('Authorized Receiver', margin + 32, sigY + 4, { align: 'center' });
-    doc.text('Institute Seal & Signatory', pageWidth - margin - 32, sigY + 4, { align: 'center' });
-
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin + 2, 207, pageWidth - margin - 2, 207);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
-    doc.setTextColor(100, 116, 139);
-    doc.text(
-      `Thank you for learning with ${instituteName}!  •  Email: ${email}  •  Ph: ${phone}`,
-      pageWidth / 2,
-      213,
-      { align: 'center' }
-    );
+    const stampY = Math.max(y + 8, 193);
+    drawBlueFooterAndSignatures(stampY, 216, 229);
   }
 
   const safeReceipt = sanitizeFilePart(payment.receiptNo);
@@ -746,9 +813,9 @@ export function canNativeSharePdfFile(): boolean {
 }
 
 /**
- * Renders the receipt to a crisp PNG Blob (matching Statement or Classic layout)
- * so desktop users can paste (Ctrl+V) directly into WhatsApp Web/Desktop
- * without downloading a file or writing any text.
+ * Renders the receipt to a crisp Royal-Blue PNG Blob (with the class logo,
+ * highlighted Next Payment Due Date(s), and full format layout) so clicking
+ * Send WA + Paste (Ctrl+V) in WhatsApp pastes a complete, authoritative receipt image.
  */
 async function renderReceiptPngBlob(
   payment: FeePayment,
@@ -773,84 +840,191 @@ async function renderReceiptPngBlob(
   const batchName = student?.batchName || 'Regular Lab Batch';
   const paymentMode = (payment.paymentMethod || 'cash').replace(/_/g, ' ').toUpperCase();
 
+  // Load institute logo cleanly (from memory cache or fetch) before drawing canvas
+  const logoDataUrl = await loadLogoDataUrl(settings.logoUrl || '/logo.png');
+  const logoImg = logoDataUrl ? await loadImageElement(logoDataUrl) : null;
+
+  const hasDueBox = ledger.remainingFees > 0 && ledger.nextPaymentDates.length > 0;
+  const extraDueH = hasDueBox ? 98 : 0;
+  const baseH = format === 'statement' ? 1050 : format === 'executive_blue' ? 1120 : 920;
+
   const w = 960;
-  const h = format === 'statement' ? 1040 : 900;
+  const h = baseH + extraDueH;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
-  // Background
+  const drawRoundedRect = (
+    rx: number,
+    ry: number,
+    rw: number,
+    rh: number,
+    rad: number,
+    fillStyle?: string,
+    strokeStyle?: string,
+    lineW = 2
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(rx + rad, ry);
+    ctx.lineTo(rx + rw - rad, ry);
+    ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
+    ctx.lineTo(rx + rw, ry + rh - rad);
+    ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
+    ctx.lineTo(rx + rad, ry + rh);
+    ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
+    ctx.lineTo(rx, ry + rad);
+    ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+    ctx.closePath();
+    if (fillStyle) {
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    }
+    if (strokeStyle) {
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineW;
+      ctx.stroke();
+    }
+  };
+
+  // Page Background & Blue Border
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
-
-  // Outer Border
-  ctx.strokeStyle = '#cbd5e1';
+  ctx.strokeStyle = '#bfdbfe';
   ctx.lineWidth = 3;
   ctx.strokeRect(16, 16, w - 32, h - 32);
 
-  // Executive Header
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(16, 16, w - 32, 148);
-  ctx.fillStyle = '#10b981';
-  ctx.fillRect(16, 164, w - 32, 6);
+  // Royal Blue Gradient Header
+  const headerGrad = ctx.createLinearGradient(16, 16, w - 16, 174);
+  headerGrad.addColorStop(0, '#172554'); // blue-950
+  headerGrad.addColorStop(0.55, '#1e3a8a'); // blue-900
+  headerGrad.addColorStop(1, '#1e40af'); // blue-800
+  ctx.fillStyle = headerGrad;
+  ctx.fillRect(16, 16, w - 32, 154);
+
+  // Sky Blue Bottom Accent Bar
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(16, 170, w - 32, 6);
+
+  // Class Logo Badge
+  let textStartX = 44;
+  if (logoImg) {
+    drawRoundedRect(38, 34, 104, 104, 14, '#ffffff', '#93c5fd', 2);
+    ctx.drawImage(logoImg, 46, 42, 88, 88);
+    textStartX = 160;
+  }
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 28px system-ui, -apple-system, sans-serif';
-  ctx.fillText(instituteName.toUpperCase(), 44, 62);
+  ctx.font = 'bold 27px system-ui, -apple-system, sans-serif';
+  ctx.fillText(instituteName.toUpperCase(), textStartX, 64);
 
-  ctx.fillStyle = '#67e8f9';
-  ctx.font = '600 16px system-ui, -apple-system, sans-serif';
-  ctx.fillText(tagline.slice(0, 68), 44, 90);
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '600 15px system-ui, -apple-system, sans-serif';
+  ctx.fillText(tagline.slice(0, 60), textStartX, 91);
 
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = '14px system-ui, -apple-system, sans-serif';
-  ctx.fillText(address.slice(0, 74), 44, 118);
-  ctx.fillText(`Ph: ${phone}  |  Web: ${website}`, 44, 140);
+  ctx.fillStyle = '#dbeafe';
+  ctx.font = '13.5px system-ui, -apple-system, sans-serif';
+  ctx.fillText(address.slice(0, 62), textStartX, 118);
+  ctx.fillText(`Ph: ${phone}  |  Web: ${website}`, textStartX, 141);
 
-  // Receipt Badge
-  ctx.fillStyle = '#10b981';
-  ctx.fillRect(w - 252, 38, 208, 34);
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+  // Right Receipt Badge
+  const badgeLabel =
+    format === 'statement'
+      ? 'FEE STATEMENT RECEIPT'
+      : format === 'executive_blue'
+      ? 'EXECUTIVE BLUE RECEIPT'
+      : 'OFFICIAL FEE RECEIPT';
+  drawRoundedRect(w - 258, 36, 218, 34, 8, '#38bdf8');
+  ctx.fillStyle = '#172554';
+  ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(
-    format === 'statement' ? 'FEE STATEMENT RECEIPT' : 'OFFICIAL FEE RECEIPT',
-    w - 148,
-    60
-  );
+  ctx.fillText(badgeLabel, w - 149, 58);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 20px monospace';
-  ctx.fillText(payment.receiptNo, w - 148, 102);
+  ctx.fillText(payment.receiptNo, w - 149, 102);
 
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#dbeafe';
   ctx.font = '15px system-ui, -apple-system, sans-serif';
-  ctx.fillText(`Date: ${formatDate(payment.paymentDate)}`, w - 148, 130);
+  ctx.fillText(`Date: ${formatDate(payment.paymentDate)}`, w - 149, 130);
   ctx.textAlign = 'left';
 
-  // Student Details Box
-  let y = 192;
-  ctx.fillStyle = '#f8fafc';
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 2;
-  ctx.fillRect(40, y, w - 80, 152);
-  ctx.strokeRect(40, y, w - 80, 152);
+  const drawField = (label: string, val: string, fx: number, fy: number) => {
+    ctx.fillStyle = '#1d4ed8';
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.fillText(label.toUpperCase(), fx, fy);
+    ctx.fillStyle = '#172554';
+    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText((val || '—').slice(0, 36), fx, fy + 21);
+  };
+
+  let y = 198;
+
+  // For Executive Blue, draw top 3-KPI strip before student dossier
+  if (format === 'executive_blue') {
+    const kpiW = (w - 104) / 3;
+    const kpiCards = [
+      {
+        title: 'NET COURSE FEE',
+        val: formatRsPDF(ledger.netCourseFee),
+        sub: ledger.discount > 0 ? `Disc ${formatRsPDF(ledger.discount)}` : courseName.slice(0, 24),
+        bg: '#eff6ff',
+        border: '#bfdbfe',
+        titleFg: '#1d4ed8',
+        valFg: '#172554',
+        subFg: '#2563eb',
+      },
+      {
+        title: 'TOTAL PAID (INCL. THIS)',
+        val: formatRsPDF(ledger.totalPaidIncludingThis),
+        sub: ledger.totalPaidFormulaPDF,
+        bg: '#1d4ed8',
+        border: '#1e40af',
+        titleFg: '#bae6fd',
+        valFg: '#ffffff',
+        subFg: '#dbeafe',
+      },
+      {
+        title: 'REMAINING BALANCE FEES',
+        val: ledger.remainingFees > 0 ? formatRsPDF(ledger.remainingFees) : 'Rs. 0/- (Cleared)',
+        sub: ledger.remainingFees > 0 ? 'Balance Pending' : 'Course Fee Cleared',
+        bg: ledger.remainingFees > 0 ? '#fff1f2' : '#f0fdf4',
+        border: ledger.remainingFees > 0 ? '#fecdd3' : '#bbf7d0',
+        titleFg: ledger.remainingFees > 0 ? '#be123c' : '#15803d',
+        valFg: ledger.remainingFees > 0 ? '#dc2626' : '#059669',
+        subFg: ledger.remainingFees > 0 ? '#be123c' : '#15803d',
+      },
+    ];
+
+    kpiCards.forEach((card, idx) => {
+      const cx = 40 + idx * (kpiW + 12);
+      drawRoundedRect(cx, y, kpiW, 92, 10, card.bg, card.border, 2);
+      ctx.fillStyle = card.titleFg;
+      ctx.font = 'bold 11.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(card.title, cx + 14, y + 25);
+
+      ctx.fillStyle = card.valFg;
+      ctx.font = 'bold 22px system-ui, -apple-system, sans-serif';
+      ctx.fillText(card.val, cx + 14, y + 54);
+
+      ctx.fillStyle = card.subFg;
+      ctx.font = '600 12.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(card.sub.slice(0, 32), cx + 14, y + 78);
+    });
+
+    y += 110;
+  }
+
+  // Student Details Box (Blue Theme)
+  drawRoundedRect(40, y, w - 80, 152, 10, '#eff6ff', '#bfdbfe', 2);
 
   ctx.beginPath();
+  ctx.strokeStyle = '#bfdbfe';
+  ctx.lineWidth = 2;
   ctx.moveTo(w / 2, y + 14);
   ctx.lineTo(w / 2, y + 138);
   ctx.stroke();
-
-  const drawField = (label: string, val: string, fx: number, fy: number) => {
-    ctx.fillStyle = '#64748b';
-    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
-    ctx.fillText(label.toUpperCase(), fx, fy);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
-    ctx.fillText((val || '—').slice(0, 38), fx, fy + 21);
-  };
 
   drawField('Student Name', studentName, 60, y + 32);
   drawField('GR.No / ID', studentGr, 60, y + 82);
@@ -864,11 +1038,61 @@ async function renderReceiptPngBlob(
     drawField('Remarks', payment.remarks, w / 2 + 24, y + 128);
   }
 
-  y += 178;
+  y += 176;
 
-  if (format === 'statement') {
-    // Table Header
-    ctx.fillStyle = '#0f172a';
+  if (format === 'executive_blue') {
+    // Installment History Table
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fillRect(40, y, w - 80, 42);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText('RECEIPT / INSTALLMENT', 58, y + 26);
+    ctx.fillText('DATE', 380, y + 26);
+    ctx.fillText('MODE', 550, y + 26);
+    ctx.textAlign = 'right';
+    ctx.fillText('AMOUNT', w - 58, y + 26);
+    ctx.textAlign = 'left';
+    y += 42;
+
+    const historyItems =
+      ledger.installmentHistory.length > 0
+        ? ledger.installmentHistory.slice(-4)
+        : [
+            {
+              receiptNo: payment.receiptNo,
+              date: payment.paymentDate,
+              method: paymentMode,
+              amount: payment.amount,
+              isCurrent: true,
+            },
+          ];
+
+    historyItems.forEach((item) => {
+      ctx.fillStyle = item.isCurrent ? '#eff6ff' : '#ffffff';
+      ctx.fillRect(40, y, w - 80, 52);
+      ctx.strokeStyle = '#bfdbfe';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(40, y, w - 80, 52);
+
+      ctx.fillStyle = '#172554';
+      ctx.font = 'bold 15px monospace';
+      ctx.fillText(item.isCurrent ? `${item.receiptNo} (THIS RECEIPT)` : item.receiptNo, 58, y + 32);
+
+      ctx.fillStyle = '#1e40af';
+      ctx.font = '15px system-ui, -apple-system, sans-serif';
+      ctx.fillText(formatDate(item.date), 380, y + 32);
+      ctx.fillText(item.method.slice(0, 14), 550, y + 32);
+
+      ctx.fillStyle = item.isCurrent ? '#1d4ed8' : '#334155';
+      ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(formatRsPDF(item.amount), w - 58, y + 32);
+      ctx.textAlign = 'left';
+      y += 52;
+    });
+  } else if (format === 'statement') {
+    // Table Header (Royal Blue)
+    ctx.fillStyle = '#1e3a8a';
     ctx.fillRect(40, y, w - 80, 42);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
@@ -887,16 +1111,16 @@ async function renderReceiptPngBlob(
             ? `Course ${formatRsPDF(ledger.grossCourseFee)} - Discount ${formatRsPDF(ledger.discount)}`
             : `${courseName} Payable Fee`,
         amt: formatRsPDF(ledger.netCourseFee),
-        bg: '#f8fafc',
-        fg: '#0f172a',
-        amtFg: '#0f172a',
+        bg: '#eff6ff',
+        fg: '#172554',
+        amtFg: '#172554',
       },
       {
         title: '2. Previously Paid Fees',
         detail: ledger.previouslyPaid > 0 ? 'Paid prior to this receipt' : 'No previous installment',
         amt: formatRsPDF(ledger.previouslyPaid),
         bg: '#ffffff',
-        fg: '#0f172a',
+        fg: '#172554',
         amtFg: '#334155',
       },
       {
@@ -904,16 +1128,16 @@ async function renderReceiptPngBlob(
         detail: payment.remarks || `Current payment (${paymentMode})`,
         amt: formatRsPDF(ledger.thisReceiptAmount),
         bg: '#ffffff',
-        fg: '#0f172a',
-        amtFg: payment.isReversal ? '#dc2626' : '#059669',
+        fg: '#172554',
+        amtFg: payment.isReversal ? '#dc2626' : '#1d4ed8',
       },
       {
         title: '4. Total Fees Paid (Incl. This)',
         detail: ledger.totalPaidFormulaPDF,
         amt: formatRsPDF(ledger.totalPaidIncludingThis),
-        bg: '#ecfdf5',
-        fg: '#065f46',
-        amtFg: '#059669',
+        bg: '#dbeafe',
+        fg: '#1e3a8a',
+        amtFg: '#1d4ed8',
       },
       {
         title: '5. Remaining Balance Fees',
@@ -930,29 +1154,29 @@ async function renderReceiptPngBlob(
 
     rows.forEach((r) => {
       ctx.fillStyle = r.bg;
-      ctx.fillRect(40, y, w - 80, 58);
-      ctx.strokeStyle = '#e2e8f0';
+      ctx.fillRect(40, y, w - 80, 56);
+      ctx.strokeStyle = '#bfdbfe';
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(40, y, w - 80, 58);
+      ctx.strokeRect(40, y, w - 80, 56);
 
       ctx.fillStyle = r.fg;
       ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-      ctx.fillText(r.title, 58, y + 35);
+      ctx.fillText(r.title, 58, y + 34);
 
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#1e40af';
       ctx.font = '600 14px system-ui, -apple-system, sans-serif';
-      ctx.fillText(r.detail.slice(0, 36), 400, y + 35);
+      ctx.fillText(r.detail.slice(0, 36), 400, y + 34);
 
       ctx.fillStyle = r.amtFg;
       ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText(r.amt, w - 58, y + 35);
+      ctx.fillText(r.amt, w - 58, y + 34);
       ctx.textAlign = 'left';
-      y += 58;
+      y += 56;
     });
   } else {
-    // Classic Summary
-    ctx.fillStyle = '#0f172a';
+    // Blue Classic Summary
+    ctx.fillStyle = '#1e3a8a';
     ctx.fillRect(40, y, w - 80, 42);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
@@ -964,57 +1188,119 @@ async function renderReceiptPngBlob(
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(40, y, w - 80, 86);
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = '#bfdbfe';
     ctx.strokeRect(40, y, w - 80, 86);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#172554';
     ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
     ctx.fillText(`Course Tuition & Lab Fee — ${courseName}`, 58, y + 36);
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = '#1e40af';
     ctx.font = '15px system-ui, -apple-system, sans-serif';
     ctx.fillText(payment.remarks || `Received via ${paymentMode}`, 58, y + 64);
-    ctx.fillStyle = '#059669';
+    ctx.fillStyle = '#1d4ed8';
     ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(formatRsPDF(payment.amount), w - 58, y + 50);
     ctx.textAlign = 'left';
-    y += 104;
+    y += 102;
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(40, y, w - 80, 68);
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.strokeRect(40, y, w - 80, 68);
+    drawRoundedRect(40, y, w - 80, 68, 8, '#eff6ff', '#bfdbfe', 1.5);
     drawField('Net Fee', formatRsPDF(ledger.netCourseFee), 60, y + 24);
     drawField('Total Paid', formatRsPDF(ledger.totalPaidIncludingThis), 340, y + 24);
     drawField('Remaining Balance', formatRsPDF(ledger.remainingFees), 640, y + 24);
-    y += 88;
+    y += 84;
   }
 
-  // Words + PAID stamp + Footer
-  y += 22;
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(40, y, w - 80, 56);
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.strokeRect(40, y, w - 80, 56);
-  ctx.fillStyle = '#64748b';
+  // Words Box
+  y += 20;
+  drawRoundedRect(40, y, w - 80, 56, 8, '#eff6ff', '#bfdbfe', 1.5);
+  ctx.fillStyle = '#1d4ed8';
   ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
   ctx.fillText('THIS RECEIPT AMOUNT IN WORDS:', 58, y + 22);
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = '#172554';
   ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
   ctx.fillText(numberToWordsINR(payment.amount), 58, y + 44);
+  y += 72;
 
-  // Stamp
-  const stampY = h - 108;
-  ctx.strokeStyle = payment.isReversal ? '#dc2626' : '#10b981';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(w / 2 - 74, stampY - 26, 148, 44);
-  ctx.fillStyle = payment.isReversal ? '#dc2626' : '#059669';
+  // Highlighted Next Payment Due Date(s) Banner
+  if (hasDueBox) {
+    drawRoundedRect(40, y, w - 80, 80, 10, '#fef3c7', '#f59e0b', 2.5);
+    ctx.fillStyle = '#92400e';
+    ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText('NEXT PAYMENT DUE DATE(S)', 58, y + 28);
+
+    ctx.fillStyle = '#b91c1c';
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`Remaining Fee: ${formatRsPDF(ledger.remainingFees)}`, 58, y + 56);
+
+    const firstDate = ledger.nextPaymentDates[0];
+    const otherDates = ledger.nextPaymentDates.slice(1);
+    const pillW = 200;
+    const rightEnd = w - 58;
+
+    if (otherDates.length > 0) {
+      ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+      const othersText = otherDates.join('  •  ');
+      const othersW = ctx.measureText(othersText).width;
+      const pillX = rightEnd - othersW - pillW - 18;
+      drawRoundedRect(pillX, y + 18, pillW, 42, 8, '#1d4ed8');
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Next Due: ${firstDate}`, pillX + pillW / 2, y + 45);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillText(othersText, rightEnd, y + 45);
+      ctx.textAlign = 'left';
+    } else {
+      const pillX = rightEnd - pillW;
+      drawRoundedRect(pillX, y + 18, pillW, 42, 8, '#1d4ed8');
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Next Due: ${firstDate}`, pillX + pillW / 2, y + 45);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  // Stamp & Signatures
+  const stampY = h - 100;
+  drawRoundedRect(
+    w / 2 - 74,
+    stampY - 26,
+    148,
+    44,
+    8,
+    payment.isReversal ? '#fff1f2' : '#eff6ff',
+    payment.isReversal ? '#dc2626' : '#1d4ed8',
+    3
+  );
+  ctx.fillStyle = payment.isReversal ? '#dc2626' : '#1d4ed8';
   ctx.font = 'bold 22px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(payment.isReversal ? 'REVERSED' : 'PAID', w / 2, stampY + 4);
 
-  ctx.fillStyle = '#64748b';
-  ctx.font = '14px system-ui, -apple-system, sans-serif';
-  ctx.fillText(`${instituteName}  •  Ph: ${phone}  •  ${website}`, w / 2, h - 36);
+  // Signature labels
+  ctx.fillStyle = '#172554';
+  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('Pinky Panchal (Founder)', 52, h - 98);
+  ctx.fillStyle = '#1e40af';
+  ctx.font = '12px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Authorized Receiver', 52, h - 78);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#172554';
+  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+  ctx.fillText(instituteName, w - 52, h - 98);
+  ctx.fillStyle = '#1e40af';
+  ctx.font = '12px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Institute Seal & Signatory', w - 52, h - 78);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#1e40af';
+  ctx.font = '13.5px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`${instituteName}  •  Ph: ${phone}  •  ${website}`, w / 2, h - 32);
   ctx.textAlign = 'left';
 
   return new Promise((resolve, reject) => {

@@ -1,8 +1,33 @@
 import { FeePayment, InstituteSettings, Student } from '../types';
 import { formatWhatsAppPhone } from './birthdayHelpers';
-import { formatINR } from './formatters';
+import {
+  formatDate,
+  formatINR,
+  getCycleDateForMonthOffset,
+  getStudentFeeReminderInfo,
+} from './formatters';
 
-export type ReceiptFormat = 'statement' | 'classic';
+export type ReceiptFormat = 'statement' | 'executive_blue' | 'classic';
+
+export function parseSavedReceiptFormat(): ReceiptFormat {
+  try {
+    const saved = localStorage.getItem('tv_receipt_format');
+    if (saved === 'classic' || saved === 'executive_blue' || saved === 'statement') {
+      return saved;
+    }
+    return 'statement';
+  } catch {
+    return 'statement';
+  }
+}
+
+export interface ReceiptInstallmentItem {
+  receiptNo: string;
+  date: string;
+  method: string;
+  amount: number;
+  isCurrent: boolean;
+}
 
 export interface ReceiptLedgerSummary {
   netCourseFee: number;
@@ -15,6 +40,9 @@ export interface ReceiptLedgerSummary {
   priorInstallmentAmounts: number[];
   totalPaidFormulaUI: string;
   totalPaidFormulaPDF: string;
+  nextPaymentDates: string[];
+  nextDueStatusText: string;
+  installmentHistory: ReceiptInstallmentItem[];
 }
 
 function formatRsSimple(amount: number): string {
@@ -56,6 +84,7 @@ export function findStudentForPayment(
  * - This Receipt Amount (e.g. 3000)
  * - Total Fees Paid Including This Receipt (e.g. 2000 + 3000 = 5000)
  * - Remaining Fees after this receipt (e.g. 3000)
+ * - Next upcoming payment due dates (DD/MM/YYYY)
  */
 export function computeReceiptLedgerSummary(
   payment: FeePayment,
@@ -88,6 +117,7 @@ export function computeReceiptLedgerSummary(
 
   let previouslyPaid = 0;
   let priorInstallmentAmounts: number[] = [];
+  let installmentHistory: ReceiptInstallmentItem[] = [];
 
   if (payment.isReversal) {
     previouslyPaid = Number(student?.paidAmount || 0);
@@ -104,6 +134,26 @@ export function computeReceiptLedgerSummary(
         ...priorList.map((p) => Number(p.amount || 0)),
       ];
       previouslyPaid = priorInstallmentAmounts.reduce((s, amt) => s + amt, 0);
+      installmentHistory = [
+        ...(unloggedOpeningPaid > 0
+          ? [
+              {
+                receiptNo: 'OPENING',
+                date: student?.admissionDate || payment.paymentDate,
+                method: 'Admission',
+                amount: unloggedOpeningPaid,
+                isCurrent: false,
+              },
+            ]
+          : []),
+        ...validStudentPayments.slice(0, idx + 1).map((p) => ({
+          receiptNo: p.receiptNo,
+          date: p.paymentDate,
+          method: (p.paymentMethod || 'cash').replace(/_/g, ' ').toUpperCase(),
+          amount: Number(p.amount || 0),
+          isCurrent: p.id === payment.id,
+        })),
+      ];
     } else {
       const totalLogged = validStudentPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
       const unloggedOpeningPaid = student
@@ -114,6 +164,33 @@ export function computeReceiptLedgerSummary(
         ...validStudentPayments.map((p) => Number(p.amount || 0)),
       ];
       previouslyPaid = priorInstallmentAmounts.reduce((s, amt) => s + amt, 0);
+      installmentHistory = [
+        ...(unloggedOpeningPaid > 0
+          ? [
+              {
+                receiptNo: 'OPENING',
+                date: student?.admissionDate || payment.paymentDate,
+                method: 'Admission',
+                amount: unloggedOpeningPaid,
+                isCurrent: false,
+              },
+            ]
+          : []),
+        ...validStudentPayments.map((p) => ({
+          receiptNo: p.receiptNo,
+          date: p.paymentDate,
+          method: (p.paymentMethod || 'cash').replace(/_/g, ' ').toUpperCase(),
+          amount: Number(p.amount || 0),
+          isCurrent: false,
+        })),
+        {
+          receiptNo: payment.receiptNo,
+          date: payment.paymentDate,
+          method: (payment.paymentMethod || 'cash').replace(/_/g, ' ').toUpperCase(),
+          amount: currentReceiptAmount,
+          isCurrent: true,
+        },
+      ];
     }
   }
 
@@ -137,6 +214,38 @@ export function computeReceiptLedgerSummary(
       ? `${formatRsSimple(previouslyPaid)} + ${formatRsSimple(currentReceiptAmount)} = ${formatRsSimple(totalPaidIncludingThis)}/-`
       : `${formatRsSimple(0)} + ${formatRsSimple(currentReceiptAmount)} = ${formatRsSimple(totalPaidIncludingThis)}/-`;
 
+  // Compute next 3 upcoming monthly payment due dates if balance remains
+  let nextPaymentDates: string[] = [];
+  let nextDueStatusText = 'All Course Fees Cleared';
+
+  if (student && remainingFees > 0) {
+    const paymentHistory = allPayments.length > 0 ? allPayments : [payment];
+    const reminder = getStudentFeeReminderInfo(
+      {
+        ...student,
+        outstandingBalance: remainingFees,
+      },
+      paymentHistory
+    );
+    const hasManualOverride =
+      Boolean(student.feeReminderDate) && /^\d{4}-\d{2}-\d{2}$/.test(student.feeReminderDate!);
+
+    const rawDates = hasManualOverride
+      ? [
+          student.feeReminderDate!,
+          getCycleDateForMonthOffset(student.feeReminderDate!, 1),
+          getCycleDateForMonthOffset(student.feeReminderDate!, 2),
+        ]
+      : [
+          getCycleDateForMonthOffset(reminder.anchorDate, reminder.currentCycleIndex),
+          getCycleDateForMonthOffset(reminder.anchorDate, reminder.currentCycleIndex + 1),
+          getCycleDateForMonthOffset(reminder.anchorDate, reminder.currentCycleIndex + 2),
+        ];
+
+    nextPaymentDates = rawDates.map((d) => formatDate(d));
+    nextDueStatusText = reminder.statusText;
+  }
+
   return {
     netCourseFee,
     discount,
@@ -148,6 +257,9 @@ export function computeReceiptLedgerSummary(
     priorInstallmentAmounts,
     totalPaidFormulaUI,
     totalPaidFormulaPDF,
+    nextPaymentDates,
+    nextDueStatusText,
+    installmentHistory,
   };
 }
 

@@ -44,7 +44,11 @@ import {
   getStudentBatchNames,
   getStudentHoursLabel,
 } from '../utils/formatters';
-import { buildFeeReceiptWhatsAppUrl, ReceiptFormat } from '../utils/receiptWhatsapp';
+import {
+  buildFeeReceiptWhatsAppUrl,
+  ReceiptFormat,
+  parseSavedReceiptFormat,
+} from '../utils/receiptWhatsapp';
 import {
   downloadFeeReceiptPdf,
   generateFeeReceiptPdfSync,
@@ -107,14 +111,7 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
   const [copiedReminder, setCopiedReminder] = useState(false);
   const [issuedReceiptForShare, setIssuedReceiptForShare] = useState<FeePayment | null>(null);
   const [deletePaymentTarget, setDeletePaymentTarget] = useState<FeePayment | null>(null);
-  const [receiptFormat, setReceiptFormat] = useState<ReceiptFormat>(() => {
-    try {
-      const saved = localStorage.getItem('tv_receipt_format');
-      return saved === 'classic' ? 'classic' : 'statement';
-    } catch {
-      return 'statement';
-    }
-  });
+  const [receiptFormat, setReceiptFormat] = useState<ReceiptFormat>(parseSavedReceiptFormat);
 
   const handleChangeReceiptFormat = (nextFormat: ReceiptFormat) => {
     setReceiptFormat(nextFormat);
@@ -1819,29 +1816,40 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
           >
             {/* Format Switcher */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-              <span className="text-xs font-semibold text-slate-600">Receipt Format</span>
-              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+              <span className="text-xs font-semibold text-blue-900">Receipt Format</span>
+              <div className="inline-flex flex-wrap rounded-xl bg-blue-50 p-1 border border-blue-200 gap-1">
                 <button
                   type="button"
                   onClick={() => handleChangeReceiptFormat('statement')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                     receiptFormat === 'statement'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-blue-800 text-white shadow-xs'
+                      : 'text-blue-900 hover:bg-blue-100'
                   }`}
                 >
-                  Statement Format (Fee Breakdown)
+                  Blue Statement
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeReceiptFormat('executive_blue')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    receiptFormat === 'executive_blue'
+                      ? 'bg-blue-800 text-white shadow-xs'
+                      : 'text-blue-900 hover:bg-blue-100'
+                  }`}
+                >
+                  Executive Blue Pro
                 </button>
                 <button
                   type="button"
                   onClick={() => handleChangeReceiptFormat('classic')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                     receiptFormat === 'classic'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-blue-800 text-white shadow-xs'
+                      : 'text-blue-900 hover:bg-blue-100'
                   }`}
                 >
-                  Classic Receipt
+                  Blue Classic
                 </button>
               </div>
             </div>
