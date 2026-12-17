@@ -54,6 +54,8 @@ interface InstituteContextType {
   addStudent: (
     studentData: Omit<Student, 'id' | 'createdAt' | 'updatedAt' | 'paidAmount' | 'outstandingBalance'> & {
       paidAmount?: number;
+      admissionPaymentMethod?: FeePayment['paymentMethod'];
+      admissionTransactionRef?: string;
     }
   ) => Promise<string>;
   updateStudent: (id: string, studentData: Partial<Student>) => Promise<void>;
@@ -871,45 +873,52 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const addStudent = async (
     data: Omit<Student, 'id' | 'createdAt' | 'updatedAt' | 'paidAmount' | 'outstandingBalance'> & {
       paidAmount?: number;
+      admissionPaymentMethod?: FeePayment['paymentMethod'];
+      admissionTransactionRef?: string;
     }
   ): Promise<string> => {
+    const {
+      admissionPaymentMethod,
+      admissionTransactionRef,
+      ...studentInput
+    } = data;
     const now = new Date().toISOString();
-    const discount = data.discount || 0;
-    const netPayable = Math.max(0, data.totalCourseFee - discount);
-    const initialPaid = Math.max(0, Number(data.paidAmount || 0));
+    const discount = studentInput.discount || 0;
+    const netPayable = Math.max(0, studentInput.totalCourseFee - discount);
+    const initialPaid = Math.max(0, Number(studentInput.paidAmount || 0));
     const outstandingBalance = Math.max(0, netPayable - initialPaid);
 
     // Use provided GR.No / studentId or auto-generate e.g. GR-101
     const count = students.length + 1;
-    const rawGrNo = (data.grNo || data.studentId || '').trim();
+    const rawGrNo = (studentInput.grNo || studentInput.studentId || '').trim();
     const studentId = rawGrNo || `GR-${String(100 + count)}`;
     const grNo = studentId;
 
     // If workstation is assigned, check if another active student in ANY of the selected batches already occupies it
-    const newBatchIds = getStudentBatchIds(data);
-    if (data.assignedSeatId && newBatchIds.length > 0) {
+    const newBatchIds = getStudentBatchIds(studentInput);
+    if (studentInput.assignedSeatId && newBatchIds.length > 0) {
       const conflict = students.find(
         s =>
           s.status === 'active' &&
-          s.assignedSeatId === data.assignedSeatId &&
+          s.assignedSeatId === studentInput.assignedSeatId &&
           newBatchIds.some(bid => studentHasBatch(s, bid))
       );
       if (conflict) {
         throw new Error(
-          `Workstation ${data.assignedSeatId} is already assigned to ${conflict.fullName} (GR.No: ${conflict.grNo || conflict.studentId}) during one of the selected batches. Each workstation supports 1 student per 1-hour batch.`
+          `Workstation ${studentInput.assignedSeatId} is already assigned to ${conflict.fullName} (GR.No: ${conflict.grNo || conflict.studentId}) during one of the selected batches. Each workstation supports 1 student per 1-hour batch.`
         );
       }
     }
 
-    const isCompleted = data.courseCompleted ?? data.status === 'completed';
-    const effectiveAdmissionDate = data.admissionDate || getTodayDateString();
+    const isCompleted = studentInput.courseCompleted ?? studentInput.status === 'completed';
+    const effectiveAdmissionDate = studentInput.admissionDate || getTodayDateString();
     const feeReminderDate =
       outstandingBalance > 0
-        ? data.feeReminderDate || addOneMonthToDateString(effectiveAdmissionDate)
+        ? studentInput.feeReminderDate || addOneMonthToDateString(effectiveAdmissionDate)
         : '';
 
     const newStudent: Omit<Student, 'id'> = {
-      ...data,
+      ...studentInput,
       studentId,
       grNo,
       admissionDate: effectiveAdmissionDate,
@@ -919,8 +928,8 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       outstandingBalance,
       feeReminderDate,
       courseCompleted: isCompleted,
-      certificateIssued: Boolean(data.certificateIssued),
-      status: isCompleted ? 'completed' : (data.status || 'active'),
+      certificateIssued: Boolean(studentInput.certificateIssued),
+      status: isCompleted ? 'completed' : (studentInput.status || 'active'),
       createdAt: now,
       updatedAt: now,
     };
@@ -928,7 +937,7 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const docRef = await addDoc(collection(db, 'students'), newStudent);
 
-      // If initial fee paid > 0, also create a FeePayment receipt in feePayments
+      // If initial fee paid > 0, also create an Admission Fee receipt in feePayments with selected payment method
       if (initialPaid > 0) {
         const receiptCount = payments.length + 1;
         const receiptNo = `${settings.receiptPrefix || 'TV/2026/'}${String(receiptCount).padStart(4, '0')}`;
@@ -936,11 +945,11 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           paymentId: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           receiptNo,
           studentId,
-          studentName: data.fullName,
+          studentName: studentInput.fullName,
           amount: initialPaid,
-          paymentMethod: 'cash',
-          transactionRef: '',
-          paymentDate: data.admissionDate || getTodayDateString(),
+          paymentMethod: admissionPaymentMethod || 'cash',
+          transactionRef: (admissionTransactionRef || '').trim(),
+          paymentDate: studentInput.admissionDate || getTodayDateString(),
           recordedByStaffId: currentUser?.uid || 'staff',
           recordedByStaffName: getEffectiveStaffName(),
           remarks: 'Admission Fee Payment',
@@ -1043,10 +1052,40 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       await updateDoc(doc(db, 'students', current.id), updatedFields);
 
+      // If GR.No changed, migrate linked fee payments and workstation assignments so old GR.No is completely freed
+      const oldKeys = new Set(
+        [current.studentId, current.grNo].map((k) => (k || '').trim().toLowerCase()).filter(Boolean)
+      );
+      const effectiveNewGr = (newGrNo || current.studentId).trim();
+      const updatedName = (data.fullName || current.fullName || '').trim();
+      if (effectiveNewGr && !oldKeys.has(effectiveNewGr.toLowerCase())) {
+        const nowIso = new Date().toISOString();
+        const linkedPayments = payments.filter((p) =>
+          oldKeys.has((p.studentId || '').trim().toLowerCase())
+        );
+        for (const p of linkedPayments) {
+          await updateDoc(doc(db, 'feePayments', p.id), {
+            studentId: effectiveNewGr,
+            studentName: updatedName || p.studentName,
+            updatedAt: nowIso,
+          }).catch(() => {});
+        }
+        const linkedSeats = seats.filter((s) =>
+          oldKeys.has((s.assignedStudentId || '').trim().toLowerCase())
+        );
+        for (const s of linkedSeats) {
+          await updateDoc(doc(db, 'seats', s.seatNumber), {
+            assignedStudentId: effectiveNewGr,
+            assignedStudentName: updatedName || s.assignedStudentName,
+            updatedAt: nowIso,
+          }).catch(() => {});
+        }
+      }
+
       // Handle seat change if altered
       if (targetSeatId !== current.assignedSeatId) {
         if (current.assignedSeatId) {
-          await releaseSeat(current.assignedSeatId, current.studentId);
+          await releaseSeat(current.assignedSeatId, newGrNo || current.studentId);
         }
         if (targetSeatId) {
           await assignSeat(targetSeatId, newGrNo || current.studentId);
@@ -1142,23 +1181,81 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const permanentDeleteStudent = async (id: string): Promise<void> => {
     try {
-      const current = students.find(s => s.id === id);
-      if (!current) return;
+      const current =
+        students.find((s) => s.id === id || s.studentId === id || s.grNo === id) ||
+        (await resolveStudent(id));
+      if (!current) throw new Error('Student record not found.');
 
-      // Release seat if assigned
-      if (current.assignedSeatId) {
-        await releaseSeat(current.assignedSeatId);
+      const nowIso = new Date().toISOString();
+      const deletedKeys = new Set(
+        [current.id, current.studentId, current.grNo]
+          .map((k) => (k || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+
+      // 1. Delete student document from Firestore first so record & GR.No are removed
+      await deleteDoc(doc(db, 'students', current.id));
+
+      // 2. Clean up any fee payments belonging exclusively to this deleted student
+      //    so reassigning their GR.No to another student never inherits old fee history
+      const studentPayments = payments.filter((p) =>
+        deletedKeys.has((p.studentId || '').trim().toLowerCase())
+      );
+      for (const p of studentPayments) {
+        await deleteDoc(doc(db, 'feePayments', p.id)).catch(() => {});
       }
 
-      // Delete from Firestore
-      await deleteDoc(doc(db, 'students', id));
+      // 3. Release any workstation assigned to this student without touching the deleted student doc
+      const candidateSeatIds = new Set<string>();
+      if (current.assignedSeatId) candidateSeatIds.add(current.assignedSeatId);
+      seats.forEach((s) => {
+        if (deletedKeys.has((s.assignedStudentId || '').trim().toLowerCase())) {
+          candidateSeatIds.add(s.seatNumber);
+        }
+      });
+
+      for (const seatNum of candidateSeatIds) {
+        const seatObj =
+          seats.find((s) => s.seatNumber === seatNum || s.seatId === seatNum) ||
+          TECH_VISION_14_SEATS.find((s) => s.seatNumber === seatNum || s.seatId === seatNum);
+        const targetSeatNum = seatObj?.seatNumber || seatNum;
+        const remainingOnSeat = students.filter(
+          (s) =>
+            s.id !== current.id &&
+            s.status === 'active' &&
+            s.assignedSeatId === targetSeatNum
+        );
+        const nextActive = remainingOnSeat[0];
+        await setDoc(
+          doc(db, 'seats', targetSeatNum),
+          {
+            status: nextActive ? 'occupied' : 'available',
+            assignedStudentId: nextActive ? nextActive.studentId : '',
+            assignedStudentName: nextActive ? nextActive.fullName : '',
+            assignedCourseId: nextActive ? nextActive.courseId : '',
+            assignedBatchId: nextActive ? (nextActive.batchId || '') : '',
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+
+      // 4. Immediately update local state so GR.No is freed at once
+      setStudents((prev) => prev.filter((s) => s.id !== current.id));
+      if (studentPayments.length > 0) {
+        const deletedPaymentIds = new Set(studentPayments.map((p) => p.id));
+        setPayments((prev) => prev.filter((p) => !deletedPaymentIds.has(p.id)));
+      }
+      if (profileStudentDocId === current.id) {
+        setProfileStudentDocId(null);
+      }
 
       await logAudit(
         'STUDENT_PERMANENT_DELETE',
         'Student',
-        current.studentId,
-        `Permanently deleted record for "${current.fullName}" (${current.studentId})`
-      );
+        current.grNo || current.studentId,
+        `Permanently deleted record for "${current.fullName}" (GR.No: ${current.grNo || current.studentId})`
+      ).catch(() => {});
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `students/${id}`);
     }
@@ -1280,7 +1377,7 @@ export const InstituteProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         paymentDate: today,
         recordedByStaffId: currentUser?.uid || 'staff',
         recordedByStaffName: userProfile?.displayName || 'Authorized Staff',
-        remarks: `Admission fee upon conversion from Enquiry ${enq.enquiryId}`,
+        remarks: `Admission Fee — Converted from Enquiry ${enq.enquiryId}`,
         isReversal: false,
         receiptSentViaWhatsapp: false,
         receiptSentCount: 0,

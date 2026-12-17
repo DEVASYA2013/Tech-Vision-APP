@@ -1,7 +1,11 @@
 import { jsPDF } from 'jspdf';
 import { FeePayment, InstituteSettings, Student } from '../types';
 import { formatDate, numberToWordsINR } from './formatters';
-import { computeReceiptLedgerSummary, ReceiptFormat } from './receiptWhatsapp';
+import {
+  computeReceiptLedgerSummary,
+  isAdmissionFeePayment,
+  ReceiptFormat,
+} from './receiptWhatsapp';
 
 function formatRsPDF(amount: number): string {
   const num = Number(amount || 0);
@@ -134,6 +138,7 @@ export function generateFeeReceiptPdfSync(
   const courseName = student?.courseName || 'Computer Course';
   const batchName = student?.batchName || 'Regular Lab Batch';
   const paymentMode = (payment.paymentMethod || 'cash').replace(/_/g, ' ').toUpperCase();
+  const isAdmissionFee = isAdmissionFeePayment(payment);
   const ledger = computeReceiptLedgerSummary(payment, student, allPayments);
   const logoDataUrl =
     explicitLogoDataUrl !== undefined
@@ -332,7 +337,7 @@ export function generateFeeReceiptPdfSync(
     doc.setDrawColor(191, 219, 254);
     doc.setLineWidth(0.45);
     doc.roundedRect(margin - 2, 10, contentWidth + 4, 248, 3, 3, 'S');
-    drawBlueHeader('EXECUTIVE BLUE RECEIPT');
+    drawBlueHeader(isAdmissionFee ? 'ADMISSION FEE RECEIPT' : 'EXECUTIVE BLUE RECEIPT');
 
     // 3-Card Blue KPI Strip
     let y = 52;
@@ -341,15 +346,12 @@ export function generateFeeReceiptPdfSync(
       {
         title: 'NET COURSE FEE',
         val: formatRsPDF(ledger.netCourseFee),
-        sub:
-          ledger.discount > 0
-            ? `Gross ${formatRsPDF(ledger.grossCourseFee)} - Disc ${formatRsPDF(ledger.discount)}`
-            : courseName,
+        sub: `Main ${formatRsPDF(ledger.grossCourseFee)} - Disc ${formatRsPDF(ledger.discount)}`,
         fill: [239, 246, 255] as const,
         border: [191, 219, 254] as const,
         titleClr: [29, 78, 216] as const,
         valClr: [23, 37, 84] as const,
-        subClr: [59, 130, 246] as const,
+        subClr: [30, 64, 175] as const,
       },
       {
         title: 'TOTAL PAID (INCL. THIS)',
@@ -443,7 +445,13 @@ export function generateFeeReceiptPdfSync(
       doc.setFont('courier', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(23, 37, 84);
-      doc.text(item.isCurrent ? `${item.receiptNo} (THIS RECEIPT)` : item.receiptNo, margin + 6, y + 6.8);
+      doc.text(
+        item.isCurrent
+          ? `${item.receiptNo} (${isAdmissionFee ? 'ADMISSION FEE' : 'THIS RECEIPT'})`
+          : item.receiptNo,
+        margin + 6,
+        y + 6.8
+      );
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
@@ -487,12 +495,12 @@ export function generateFeeReceiptPdfSync(
     // =========================================================================
     doc.setDrawColor(191, 219, 254);
     doc.setLineWidth(0.45);
-    doc.roundedRect(margin - 2, 10, contentWidth + 4, 248, 3, 3, 'S');
-    drawBlueHeader('FEE STATEMENT RECEIPT');
-    drawBlueStudentGrid(53);
+    doc.roundedRect(margin - 2, 10, contentWidth + 4, 255, 3, 3, 'S');
+    drawBlueHeader(isAdmissionFee ? 'ADMISSION FEE RECEIPT' : 'FEE STATEMENT RECEIPT');
+    drawBlueStudentGrid(51);
 
     // Fee Statement Ledger Table
-    let y = 98;
+    let y = 94;
     doc.setTextColor(23, 37, 84);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
@@ -500,14 +508,14 @@ export function generateFeeReceiptPdfSync(
     y += 3;
 
     doc.setFillColor(30, 58, 138); // blue-900
-    doc.rect(margin + 2, y, contentWidth - 4, 8.5, 'F');
+    doc.rect(margin + 2, y, contentWidth - 4, 8, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.text('PARTICULARS', margin + 6, y + 5.6);
-    doc.text('CALCULATION / DETAILS', margin + 78, y + 5.6);
-    doc.text('AMOUNT', pageWidth - margin - 6, y + 5.6, { align: 'right' });
-    y += 8.5;
+    doc.text('PARTICULARS', margin + 6, y + 5.4);
+    doc.text('CALCULATION / DETAILS', margin + 78, y + 5.4);
+    doc.text('AMOUNT', pageWidth - margin - 6, y + 5.4, { align: 'right' });
+    y += 8;
 
     const drawLedgerRow = (
       title: string,
@@ -523,7 +531,7 @@ export function generateFeeReceiptPdfSync(
         rowHeight?: number;
       }
     ) => {
-      const rh = opts?.rowHeight || 12.5;
+      const rh = opts?.rowHeight || 10.5;
       const bg = opts?.bg || [255, 255, 255];
       const border = opts?.border || [191, 219, 254];
       const amountColor = opts?.amountColor || [23, 37, 84];
@@ -535,35 +543,52 @@ export function generateFeeReceiptPdfSync(
       doc.rect(margin + 2, y, contentWidth - 4, rh, 'FD');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(opts?.boldRow ? 9.5 : 9);
+      doc.setFontSize(opts?.boldRow ? 9 : 8.5);
       doc.setTextColor(titleColor[0], titleColor[1], titleColor[2]);
-      doc.text(title, margin + 6, y + rh / 2 + 1.2);
+      doc.text(title, margin + 6, y + rh / 2 + 1.1);
 
       doc.setFont('helvetica', opts?.boldRow ? 'bold' : 'normal');
-      doc.setFontSize(8.2);
+      doc.setFontSize(8);
       doc.setTextColor(detailColor[0], detailColor[1], detailColor[2]);
       const detailClip = doc.splitTextToSize(detail, 76)[0] || detail;
-      doc.text(detailClip, margin + 78, y + rh / 2 + 1.2);
+      doc.text(detailClip, margin + 78, y + rh / 2 + 1.1);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(opts?.boldRow ? 10.5 : 9.5);
+      doc.setFontSize(opts?.boldRow ? 10 : 9);
       doc.setTextColor(amountColor[0], amountColor[1], amountColor[2]);
-      doc.text(amountText, pageWidth - margin - 6, y + rh / 2 + 1.2, { align: 'right' });
+      doc.text(amountText, pageWidth - margin - 6, y + rh / 2 + 1.1, { align: 'right' });
 
       y += rh;
     };
 
-    const netFeeDetail =
-      ledger.discount > 0
-        ? `Course Fee ${formatRsPDF(ledger.grossCourseFee)} - Discount ${formatRsPDF(ledger.discount)}`
-        : `${courseName} Payable Fee`;
-
-    drawLedgerRow('1. Net Course Fee', netFeeDetail, formatRsPDF(ledger.netCourseFee), {
-      bg: [239, 246, 255],
-    });
+    drawLedgerRow(
+      '1. Actual Course Fee (Main Price)',
+      `${courseName} Standard Fee`,
+      formatRsPDF(ledger.grossCourseFee),
+      { detailColor: [30, 64, 175] }
+    );
 
     drawLedgerRow(
-      '2. Previously Paid Fees',
+      '2. Discount',
+      ledger.discount > 0 ? 'Fee concession applied' : 'No discount applied',
+      ledger.discount > 0 ? `- ${formatRsPDF(ledger.discount)}` : formatRsPDF(0),
+      {
+        amountColor: [5, 150, 105],
+        detailColor: [71, 85, 105],
+      }
+    );
+
+    drawLedgerRow(
+      '3. Net Course Fee',
+      `${formatRsPDF(ledger.grossCourseFee)} - ${formatRsPDF(ledger.discount)}`,
+      formatRsPDF(ledger.netCourseFee),
+      {
+        bg: [239, 246, 255],
+      }
+    );
+
+    drawLedgerRow(
+      '4. Previously Paid Fees',
       ledger.previouslyPaid > 0
         ? 'Total paid prior to this receipt'
         : 'No previous fee installment',
@@ -572,8 +597,14 @@ export function generateFeeReceiptPdfSync(
     );
 
     drawLedgerRow(
-      '3. Paid in This Receipt',
-      payment.remarks ? payment.remarks : `Current payment via ${paymentMode}`,
+      '5. Paid in This Receipt',
+      payment.isReversal
+        ? 'Reversed Entry'
+        : isAdmissionFee
+          ? `Admission Fee (${paymentMode})`
+          : payment.remarks
+            ? `${payment.remarks} (${paymentMode})`
+            : `Current payment via ${paymentMode}`,
       payment.isReversal ? `${formatRsPDF(payment.amount)} (Reversed)` : formatRsPDF(ledger.thisReceiptAmount),
       {
         amountColor: payment.isReversal ? [220, 38, 38] : [29, 78, 216],
@@ -582,7 +613,7 @@ export function generateFeeReceiptPdfSync(
     );
 
     drawLedgerRow(
-      '4. Total Fees Paid (Incl. This)',
+      '6. Total Fees Paid (Incl. This)',
       ledger.totalPaidFormulaPDF,
       formatRsPDF(ledger.totalPaidIncludingThis),
       {
@@ -592,12 +623,12 @@ export function generateFeeReceiptPdfSync(
         detailColor: [29, 78, 216],
         amountColor: [29, 78, 216],
         boldRow: true,
-        rowHeight: 13.5,
+        rowHeight: 11.5,
       }
     );
 
     drawLedgerRow(
-      '5. Remaining Balance Fees',
+      '7. Remaining Balance Fees',
       ledger.remainingFees > 0
         ? `${formatRsPDF(ledger.netCourseFee)} - ${formatRsPDF(ledger.totalPaidIncludingThis)} Balance Due`
         : 'All course fees cleared',
@@ -609,29 +640,29 @@ export function generateFeeReceiptPdfSync(
         detailColor: ledger.remainingFees > 0 ? [190, 18, 60] : [21, 128, 61],
         amountColor: ledger.remainingFees > 0 ? [220, 38, 38] : [5, 150, 105],
         boldRow: true,
-        rowHeight: 13.5,
+        rowHeight: 11.5,
       }
     );
 
     // Amount in words box
-    y += 4;
+    y += 3;
     doc.setFillColor(239, 246, 255);
     doc.setDrawColor(191, 219, 254);
-    doc.roundedRect(margin + 2, y, contentWidth - 4, 13, 1.5, 1.5, 'FD');
+    doc.roundedRect(margin + 2, y, contentWidth - 4, 12, 1.5, 1.5, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(29, 78, 216);
-    doc.text('THIS RECEIPT AMOUNT IN WORDS:', margin + 6, y + 5);
+    doc.text('THIS RECEIPT AMOUNT IN WORDS:', margin + 6, y + 4.5);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(23, 37, 84);
-    doc.text(numberToWordsINR(payment.amount), margin + 6, y + 10);
-    y += 17;
+    doc.text(numberToWordsINR(payment.amount), margin + 6, y + 9.4);
+    y += 15.5;
 
     y = drawNextPaymentDueBox(y);
 
-    const stampY = Math.max(y + 8, 215);
-    drawBlueFooterAndSignatures(stampY, 238, 253);
+    const stampY = Math.max(y + 8, 224);
+    drawBlueFooterAndSignatures(stampY, 246, 260);
   } else {
     // =========================================================================
     // FORMAT 3: BLUE CLASSIC RECEIPT
@@ -639,7 +670,7 @@ export function generateFeeReceiptPdfSync(
     doc.setDrawColor(191, 219, 254);
     doc.setLineWidth(0.45);
     doc.roundedRect(margin - 2, 10, contentWidth + 4, 224, 3, 3, 'S');
-    drawBlueHeader('OFFICIAL FEE RECEIPT');
+    drawBlueHeader(isAdmissionFee ? 'ADMISSION FEE RECEIPT' : 'OFFICIAL FEE RECEIPT');
     drawBlueStudentGrid(53);
 
     let y = 98;
@@ -659,7 +690,11 @@ export function generateFeeReceiptPdfSync(
     doc.setTextColor(23, 37, 84);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.text(`Course Tuition & Practical Lab Fee — ${courseName}`, margin + 6, y + 7.5);
+    doc.text(
+      `${isAdmissionFee ? 'Admission Fee — ' : ''}Course Tuition & Lab Fee — ${courseName}`,
+      margin + 6,
+      y + 7.5
+    );
 
     doc.setTextColor(30, 64, 175);
     doc.setFont('helvetica', 'normal');
@@ -703,13 +738,14 @@ export function generateFeeReceiptPdfSync(
       doc.text('STUDENT FEE ACCOUNT SUMMARY', margin + 2, y);
       y += 3;
 
-      const colW = (contentWidth - 4) / 4;
+      const colW = (contentWidth - 4) / 5;
       const summaryBoxes = [
-        { label: 'Net Course Fee', value: formatRsPDF(ledger.netCourseFee), color: [23, 37, 84] as const },
-        { label: 'Discount Allowed', value: formatRsPDF(ledger.discount), color: [30, 64, 175] as const },
-        { label: 'Total Paid (Incl. This)', value: formatRsPDF(ledger.totalPaidIncludingThis), color: [29, 78, 216] as const },
+        { label: 'Main Price', value: formatRsPDF(ledger.grossCourseFee), color: [23, 37, 84] as const },
+        { label: 'Discount', value: formatRsPDF(ledger.discount), color: [5, 150, 105] as const },
+        { label: 'Net Fee', value: formatRsPDF(ledger.netCourseFee), color: [23, 37, 84] as const },
+        { label: 'Total Paid', value: formatRsPDF(ledger.totalPaidIncludingThis), color: [29, 78, 216] as const },
         {
-          label: 'Remaining Balance',
+          label: 'Remaining',
           value: ledger.remainingFees > 0 ? formatRsPDF(ledger.remainingFees) : 'Rs. 0 (Cleared)',
           color: ledger.remainingFees > 0 ? ([220, 38, 38] as const) : ([5, 150, 105] as const),
         },
@@ -722,14 +758,14 @@ export function generateFeeReceiptPdfSync(
         doc.rect(bx, y, colW, 15, 'FD');
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7);
+        doc.setFontSize(6.6);
         doc.setTextColor(29, 78, 216);
-        doc.text(box.label.toUpperCase(), bx + 3, y + 5.5);
+        doc.text(box.label.toUpperCase(), bx + 2.5, y + 5.5);
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
+        doc.setFontSize(8.8);
         doc.setTextColor(box.color[0], box.color[1], box.color[2]);
-        doc.text(box.value, bx + 3, y + 11.5);
+        doc.text(box.value, bx + 2.5, y + 11.5);
       });
 
       y += 19;
@@ -839,6 +875,7 @@ async function renderReceiptPngBlob(
   const courseName = student?.courseName || 'Computer Course';
   const batchName = student?.batchName || 'Regular Lab Batch';
   const paymentMode = (payment.paymentMethod || 'cash').replace(/_/g, ' ').toUpperCase();
+  const isAdmissionFee = isAdmissionFeePayment(payment);
 
   // Load institute logo cleanly (from memory cache or fetch) before drawing canvas
   const logoDataUrl = await loadLogoDataUrl(settings.logoUrl || '/logo.png');
@@ -846,7 +883,7 @@ async function renderReceiptPngBlob(
 
   const hasDueBox = ledger.remainingFees > 0 && ledger.nextPaymentDates.length > 0;
   const extraDueH = hasDueBox ? 98 : 0;
-  const baseH = format === 'statement' ? 1050 : format === 'executive_blue' ? 1120 : 920;
+  const baseH = format === 'statement' ? 1160 : format === 'executive_blue' ? 1130 : 940;
 
   const w = 960;
   const h = baseH + extraDueH;
@@ -929,12 +966,13 @@ async function renderReceiptPngBlob(
   ctx.fillText(`Ph: ${phone}  |  Web: ${website}`, textStartX, 141);
 
   // Right Receipt Badge
-  const badgeLabel =
-    format === 'statement'
-      ? 'FEE STATEMENT RECEIPT'
-      : format === 'executive_blue'
-      ? 'EXECUTIVE BLUE RECEIPT'
-      : 'OFFICIAL FEE RECEIPT';
+  const badgeLabel = isAdmissionFee
+    ? 'ADMISSION FEE RECEIPT'
+    : format === 'statement'
+    ? 'FEE STATEMENT RECEIPT'
+    : format === 'executive_blue'
+    ? 'EXECUTIVE BLUE RECEIPT'
+    : 'OFFICIAL FEE RECEIPT';
   drawRoundedRect(w - 258, 36, 218, 34, 8, '#38bdf8');
   ctx.fillStyle = '#172554';
   ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
@@ -968,12 +1006,12 @@ async function renderReceiptPngBlob(
       {
         title: 'NET COURSE FEE',
         val: formatRsPDF(ledger.netCourseFee),
-        sub: ledger.discount > 0 ? `Disc ${formatRsPDF(ledger.discount)}` : courseName.slice(0, 24),
+        sub: `Main ${formatRsPDF(ledger.grossCourseFee)} - Disc ${formatRsPDF(ledger.discount)}`,
         bg: '#eff6ff',
         border: '#bfdbfe',
         titleFg: '#1d4ed8',
         valFg: '#172554',
-        subFg: '#2563eb',
+        subFg: '#1e40af',
       },
       {
         title: 'TOTAL PAID (INCL. THIS)',
@@ -1076,7 +1114,13 @@ async function renderReceiptPngBlob(
 
       ctx.fillStyle = '#172554';
       ctx.font = 'bold 15px monospace';
-      ctx.fillText(item.isCurrent ? `${item.receiptNo} (THIS RECEIPT)` : item.receiptNo, 58, y + 32);
+      ctx.fillText(
+        item.isCurrent
+          ? `${item.receiptNo} (${isAdmissionFee ? 'ADMISSION FEE' : 'THIS RECEIPT'})`
+          : item.receiptNo,
+        58,
+        y + 32
+      );
 
       ctx.fillStyle = '#1e40af';
       ctx.font = '15px system-ui, -apple-system, sans-serif';
@@ -1105,18 +1149,31 @@ async function renderReceiptPngBlob(
 
     const rows = [
       {
-        title: '1. Net Course Fee',
-        detail:
-          ledger.discount > 0
-            ? `Course ${formatRsPDF(ledger.grossCourseFee)} - Discount ${formatRsPDF(ledger.discount)}`
-            : `${courseName} Payable Fee`,
+        title: '1. Actual Course Fee (Main Price)',
+        detail: `${courseName} Standard Fee`,
+        amt: formatRsPDF(ledger.grossCourseFee),
+        bg: '#ffffff',
+        fg: '#172554',
+        amtFg: '#172554',
+      },
+      {
+        title: '2. Discount',
+        detail: ledger.discount > 0 ? 'Fee concession applied' : 'No discount applied',
+        amt: ledger.discount > 0 ? `- ${formatRsPDF(ledger.discount)}` : formatRsPDF(0),
+        bg: '#ffffff',
+        fg: '#172554',
+        amtFg: '#059669',
+      },
+      {
+        title: '3. Net Course Fee',
+        detail: `${formatRsPDF(ledger.grossCourseFee)} - ${formatRsPDF(ledger.discount)}`,
         amt: formatRsPDF(ledger.netCourseFee),
         bg: '#eff6ff',
         fg: '#172554',
         amtFg: '#172554',
       },
       {
-        title: '2. Previously Paid Fees',
+        title: '4. Previously Paid Fees',
         detail: ledger.previouslyPaid > 0 ? 'Paid prior to this receipt' : 'No previous installment',
         amt: formatRsPDF(ledger.previouslyPaid),
         bg: '#ffffff',
@@ -1124,15 +1181,21 @@ async function renderReceiptPngBlob(
         amtFg: '#334155',
       },
       {
-        title: '3. Paid in This Receipt',
-        detail: payment.remarks || `Current payment (${paymentMode})`,
+        title: '5. Paid in This Receipt',
+        detail: payment.isReversal
+          ? 'Reversed Entry'
+          : isAdmissionFee
+            ? `Admission Fee (${paymentMode})`
+            : payment.remarks
+              ? `${payment.remarks} (${paymentMode})`
+              : `Current payment (${paymentMode})`,
         amt: formatRsPDF(ledger.thisReceiptAmount),
         bg: '#ffffff',
         fg: '#172554',
         amtFg: payment.isReversal ? '#dc2626' : '#1d4ed8',
       },
       {
-        title: '4. Total Fees Paid (Incl. This)',
+        title: '6. Total Fees Paid (Incl. This)',
         detail: ledger.totalPaidFormulaPDF,
         amt: formatRsPDF(ledger.totalPaidIncludingThis),
         bg: '#dbeafe',
@@ -1140,7 +1203,7 @@ async function renderReceiptPngBlob(
         amtFg: '#1d4ed8',
       },
       {
-        title: '5. Remaining Balance Fees',
+        title: '7. Remaining Balance Fees',
         detail:
           ledger.remainingFees > 0
             ? `${formatRsPDF(ledger.netCourseFee)} - ${formatRsPDF(ledger.totalPaidIncludingThis)} Balance`
@@ -1154,25 +1217,25 @@ async function renderReceiptPngBlob(
 
     rows.forEach((r) => {
       ctx.fillStyle = r.bg;
-      ctx.fillRect(40, y, w - 80, 56);
+      ctx.fillRect(40, y, w - 80, 54);
       ctx.strokeStyle = '#bfdbfe';
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(40, y, w - 80, 56);
+      ctx.strokeRect(40, y, w - 80, 54);
 
       ctx.fillStyle = r.fg;
-      ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-      ctx.fillText(r.title, 58, y + 34);
+      ctx.font = 'bold 15.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(r.title, 58, y + 33);
 
       ctx.fillStyle = '#1e40af';
-      ctx.font = '600 14px system-ui, -apple-system, sans-serif';
-      ctx.fillText(r.detail.slice(0, 36), 400, y + 34);
+      ctx.font = '600 13.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(r.detail.slice(0, 38), 400, y + 33);
 
       ctx.fillStyle = r.amtFg;
-      ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
+      ctx.font = 'bold 17.5px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText(r.amt, w - 58, y + 34);
+      ctx.fillText(r.amt, w - 58, y + 33);
       ctx.textAlign = 'left';
-      y += 56;
+      y += 54;
     });
   } else {
     // Blue Classic Summary
@@ -1192,7 +1255,11 @@ async function renderReceiptPngBlob(
     ctx.strokeRect(40, y, w - 80, 86);
     ctx.fillStyle = '#172554';
     ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`Course Tuition & Lab Fee — ${courseName}`, 58, y + 36);
+    ctx.fillText(
+      `${isAdmissionFee ? 'Admission Fee — ' : ''}Course Tuition & Lab Fee — ${courseName}`,
+      58,
+      y + 36
+    );
     ctx.fillStyle = '#1e40af';
     ctx.font = '15px system-ui, -apple-system, sans-serif';
     ctx.fillText(payment.remarks || `Received via ${paymentMode}`, 58, y + 64);
@@ -1204,9 +1271,11 @@ async function renderReceiptPngBlob(
     y += 102;
 
     drawRoundedRect(40, y, w - 80, 68, 8, '#eff6ff', '#bfdbfe', 1.5);
-    drawField('Net Fee', formatRsPDF(ledger.netCourseFee), 60, y + 24);
-    drawField('Total Paid', formatRsPDF(ledger.totalPaidIncludingThis), 340, y + 24);
-    drawField('Remaining Balance', formatRsPDF(ledger.remainingFees), 640, y + 24);
+    drawField('Main Price', formatRsPDF(ledger.grossCourseFee), 54, y + 24);
+    drawField('Discount', formatRsPDF(ledger.discount), 228, y + 24);
+    drawField('Net Fee', formatRsPDF(ledger.netCourseFee), 392, y + 24);
+    drawField('Total Paid', formatRsPDF(ledger.totalPaidIncludingThis), 564, y + 24);
+    drawField('Remaining', formatRsPDF(ledger.remainingFees), 748, y + 24);
     y += 84;
   }
 

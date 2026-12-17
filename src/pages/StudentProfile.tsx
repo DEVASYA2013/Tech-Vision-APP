@@ -255,12 +255,15 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
   const handlePermanentDelete = async () => {
     try {
       await permanentDeleteStudent(student.id);
-      showToast(`Student ${student.fullName} permanently deleted from database.`, 'info');
+      showToast(
+        `Student ${student.fullName} (GR.No: ${student.grNo || student.studentId}) permanently deleted. GR.No is now free.`,
+        'info'
+      );
       setIsPermanentConfirmOpen(false);
       setIsDeleteModalOpen(false);
       onBack();
-    } catch {
-      showToast('Failed to delete student.', 'error');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete student.', 'error');
     }
   };
 
@@ -1753,7 +1756,16 @@ export const StudentProfile: React.FC<StudentProfileProps> = ({
                 </p>
               </div>
               <button
-                onClick={() => setIsPermanentConfirmOpen(true)}
+                onClick={() => {
+                  if (!isAdmin) {
+                    showToast(
+                      'Only administrators can permanently delete records from the database.',
+                      'error'
+                    );
+                    return;
+                  }
+                  setIsPermanentConfirmOpen(true);
+                }}
                 className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shrink-0 transition shadow-xs cursor-pointer"
               >
                 Permanent Delete

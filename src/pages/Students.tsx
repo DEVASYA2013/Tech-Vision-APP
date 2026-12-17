@@ -23,7 +23,7 @@ import {
   Share2,
   MessageCircle,
 } from 'lucide-react';
-import { Student, StudentStatus } from '../types';
+import { Student, StudentStatus, PaymentMethod } from '../types';
 import { useInstitute, STANDARD_12_HOURLY_BATCHES } from '../context/InstituteContext';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -122,6 +122,8 @@ export const Students: React.FC = () => {
     totalCourseFee: 0,
     discount: 0,
     paidAmount: 0,
+    admissionPaymentMethod: 'cash' as PaymentMethod,
+    admissionTransactionRef: '',
     assignedSeatId: '',
     courseCompleted: false,
     certificateIssued: false,
@@ -237,6 +239,8 @@ export const Students: React.FC = () => {
       totalCourseFee: courses[0]?.standardFee || 4000,
       discount: 0,
       paidAmount: 0,
+      admissionPaymentMethod: 'cash',
+      admissionTransactionRef: '',
       assignedSeatId: '',
       courseCompleted: false,
       certificateIssued: false,
@@ -276,6 +280,8 @@ export const Students: React.FC = () => {
       totalCourseFee: student.totalCourseFee,
       discount: student.discount,
       paidAmount: student.paidAmount || 0,
+      admissionPaymentMethod: 'cash',
+      admissionTransactionRef: '',
       assignedSeatId: student.assignedSeatId || '',
       courseCompleted: Boolean(student.courseCompleted || student.status === 'completed'),
       certificateIssued: Boolean(student.certificateIssued),
@@ -460,13 +466,22 @@ export const Students: React.FC = () => {
           discount: Number(formData.discount),
           netPayable: Math.max(0, Number(formData.totalCourseFee) - Number(formData.discount)),
           paidAmount: Number(formData.paidAmount || 0),
+          admissionPaymentMethod: formData.admissionPaymentMethod,
+          admissionTransactionRef: formData.admissionTransactionRef.trim(),
           assignedSeatId: formData.assignedSeatId,
           courseCompleted: formData.courseCompleted,
           certificateIssued: formData.certificateIssued,
           status: formData.courseCompleted ? 'completed' : formData.status,
           internalNotes: formData.internalNotes,
         });
-        showToast(`New student "${formData.fullName}" (GR.No: ${formData.grNo.trim()}) admitted!`, 'success');
+        const paidNow = Number(formData.paidAmount || 0);
+        const methodLabel = formData.admissionPaymentMethod.replace(/_/g, ' ').toUpperCase();
+        showToast(
+          paidNow > 0
+            ? `New student "${formData.fullName}" (GR.No: ${formData.grNo.trim()}) admitted & Admission Fee receipt (${methodLabel}) created!`
+            : `New student "${formData.fullName}" (GR.No: ${formData.grNo.trim()}) admitted!`,
+          'success'
+        );
       }
       handleCloseEditOrAddModal();
     } catch (err: unknown) {
@@ -1505,7 +1520,7 @@ export const Students: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Fees Paid (₹)
+                  {editingStudent ? 'Fees Paid (₹)' : 'Admission Fee Paid (₹)'}
                 </label>
                 <input
                   type="number"
@@ -1531,6 +1546,56 @@ export const Students: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {!editingStudent && (
+              <div className="mt-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-blue-950 mb-1">
+                    Admission Fee Payment Method *
+                  </label>
+                  <select
+                    value={formData.admissionPaymentMethod}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        admissionPaymentMethod: e.target.value as PaymentMethod,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-white border border-blue-300 rounded-xl text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="upi">UPI (GPay / PhonePe / Paytm)</option>
+                    <option value="bank_transfer">Bank Transfer / NEFT / IMPS</option>
+                    <option value="card">Debit / Credit Card</option>
+                    <option value="cheque">Cheque</option>
+                  </select>
+                  <span className="text-[10px] text-blue-800 mt-1 block">
+                    {Number(formData.paidAmount || 0) > 0
+                      ? 'Receipt will be generated as "Admission Fee" with this payment method.'
+                      : 'Used for the Admission Fee receipt if Admission Fee Paid is greater than ₹0.'}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-blue-950 mb-1">
+                    Transaction / Reference No. (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.admissionTransactionRef}
+                    onChange={(e) =>
+                      setFormData({ ...formData, admissionTransactionRef: e.target.value })
+                    }
+                    placeholder={
+                      formData.admissionPaymentMethod === 'cash'
+                        ? 'e.g. Counter Receipt (optional)'
+                        : 'e.g. UPI Ref ID / Cheque No / UTR'
+                    }
+                    className="w-full px-3 py-2 bg-white border border-blue-300 rounded-xl text-xs font-mono text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Course Completion, Certificate & Status Section */}
@@ -1790,15 +1855,25 @@ export const Students: React.FC = () => {
         isOpen={isPermanentConfirmOpen}
         onClose={() => setIsPermanentConfirmOpen(false)}
         onConfirm={async () => {
-          if (deleteTarget) {
-            await permanentDeleteStudent(deleteTarget.id);
-            showToast(`Student ${deleteTarget.fullName} permanently deleted.`, 'info');
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          try {
+            await permanentDeleteStudent(target.id);
+            showToast(
+              `Student ${target.fullName} (GR.No: ${target.grNo || target.studentId}) permanently deleted. GR.No is now free to assign to another student.`,
+              'info'
+            );
             setDeleteTarget(null);
             setIsPermanentConfirmOpen(false);
+          } catch (err) {
+            showToast(
+              err instanceof Error ? err.message : 'Failed to permanently delete student record.',
+              'error'
+            );
           }
         }}
         title="Permanently Delete Student Record"
-        message={`Are you absolutely sure you want to permanently erase "${deleteTarget?.fullName}" (${deleteTarget?.studentId}) from the database? This action cannot be undone.`}
+        message={`Are you absolutely sure you want to permanently erase "${deleteTarget?.fullName}" (GR.No: ${deleteTarget?.grNo || deleteTarget?.studentId}) from the database? Their GR.No will be removed and freed for reuse. This action cannot be undone.`}
         confirmText="Yes, Permanently Delete"
         isDestructive
       />

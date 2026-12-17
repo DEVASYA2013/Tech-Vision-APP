@@ -2,7 +2,11 @@ import React from 'react';
 import { Calendar } from 'lucide-react';
 import { FeePayment, InstituteSettings, Student } from '../../types';
 import { formatDate, formatINR, numberToWordsINR } from '../../utils/formatters';
-import { computeReceiptLedgerSummary, ReceiptFormat } from '../../utils/receiptWhatsapp';
+import {
+  computeReceiptLedgerSummary,
+  isAdmissionFeePayment,
+  ReceiptFormat,
+} from '../../utils/receiptWhatsapp';
 
 interface ReceiptPreviewCardProps {
   payment: FeePayment;
@@ -64,6 +68,7 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
   const studentDisplayName = student?.fullName || payment.studentName;
   const studentIdLabel = student?.grNo || student?.studentId || payment.studentId;
   const paymentModeLabel = (payment.paymentMethod || 'cash').replace(/_/g, ' ').toUpperCase();
+  const isAdmissionFee = isAdmissionFeePayment(payment);
 
   const renderHeader = (badgeLabel: string) => (
     <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-blue-800 px-6 py-5 text-white border-b-4 border-sky-400 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -205,7 +210,7 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
   if (format === 'executive_blue') {
     return (
       <div className="bg-white border border-blue-200 rounded-xl overflow-hidden print:border-none">
-        {renderHeader('EXECUTIVE BLUE RECEIPT')}
+        {renderHeader(isAdmissionFee ? 'ADMISSION FEE RECEIPT' : 'EXECUTIVE BLUE RECEIPT')}
 
         <div className="p-6 space-y-5">
           {/* 3-Card Blue Financial KPI Band */}
@@ -217,10 +222,8 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
               <div className="text-lg font-black text-blue-950 mt-0.5 tabular-nums">
                 {formatINR(ledger.netCourseFee)}
               </div>
-              <div className="text-[11px] text-blue-700/80 mt-0.5">
-                {ledger.discount > 0
-                  ? `Gross ${formatINR(ledger.grossCourseFee)} − Disc ${formatINR(ledger.discount)}`
-                  : student?.courseName || 'Total Payable'}
+              <div className="text-[11px] text-blue-800 font-semibold mt-0.5 tabular-nums">
+                Main Price {formatINR(ledger.grossCourseFee)} − Disc {formatINR(ledger.discount)}
               </div>
             </div>
 
@@ -287,11 +290,11 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
                       item.isCurrent ? 'bg-blue-50 font-bold' : 'bg-white'
                     }`}
                   >
-                    <div className="col-span-4 font-mono text-blue-950 flex items-center gap-1.5">
+                    <div className="col-span-4 font-mono text-blue-950 flex flex-wrap items-center gap-1.5">
                       <span>{item.receiptNo}</span>
                       {item.isCurrent && (
                         <span className="px-1.5 py-0.5 rounded bg-blue-700 text-white text-[9px] font-black uppercase">
-                          This Receipt
+                          {isAdmissionFee ? 'Admission Fee' : 'This Receipt'}
                         </span>
                       )}
                     </div>
@@ -350,7 +353,7 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
   if (format === 'statement') {
     return (
       <div className="bg-white border border-blue-200 rounded-xl overflow-hidden print:border-none">
-        {renderHeader('FEE STATEMENT RECEIPT')}
+        {renderHeader(isAdmissionFee ? 'ADMISSION FEE RECEIPT' : 'FEE STATEMENT RECEIPT')}
 
         <div className="p-6 space-y-5">
           {renderStudentGrid()}
@@ -364,12 +367,32 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
             </div>
 
             <div className="divide-y divide-blue-100 text-xs">
+              <div className="px-4 py-3 bg-white grid grid-cols-12 items-center gap-2">
+                <div className="col-span-5 font-semibold text-blue-950">
+                  Actual Course Fee (Main Price)
+                </div>
+                <div className="col-span-4 text-blue-800/80">
+                  {student?.courseName || 'Standard Course Price'}
+                </div>
+                <div className="col-span-3 text-right font-bold text-blue-950 tabular-nums text-sm">
+                  {formatINR(ledger.grossCourseFee)}
+                </div>
+              </div>
+
+              <div className="px-4 py-3 bg-white grid grid-cols-12 items-center gap-2">
+                <div className="col-span-5 font-semibold text-blue-950">Discount</div>
+                <div className="col-span-4 text-slate-500">
+                  {ledger.discount > 0 ? 'Fee concession applied' : 'No discount applied'}
+                </div>
+                <div className="col-span-3 text-right font-bold text-emerald-700 tabular-nums text-sm">
+                  {ledger.discount > 0 ? `− ${formatINR(ledger.discount)}` : formatINR(0)}
+                </div>
+              </div>
+
               <div className="px-4 py-3 bg-blue-50/50 grid grid-cols-12 items-center gap-2">
                 <div className="col-span-5 font-bold text-blue-950">Net Course Fee</div>
-                <div className="col-span-4 text-blue-800/80">
-                  {ledger.discount > 0
-                    ? `Course ${formatINR(ledger.grossCourseFee)} − Discount ${formatINR(ledger.discount)}`
-                    : student?.courseName || 'Total Payable Course Fee'}
+                <div className="col-span-4 font-mono text-blue-800/90 tabular-nums">
+                  {`${formatINR(ledger.grossCourseFee)} − ${formatINR(ledger.discount)}`}
                 </div>
                 <div className="col-span-3 text-right font-black text-blue-950 tabular-nums text-sm">
                   {formatINR(ledger.netCourseFee)}
@@ -390,8 +413,14 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
 
               <div className="px-4 py-3 bg-white grid grid-cols-12 items-center gap-2">
                 <div className="col-span-5 font-bold text-blue-950">Paid in This Receipt</div>
-                <div className="col-span-4 text-slate-500">
-                  {payment.isReversal ? 'Reversed Entry' : `Current payment (${paymentModeLabel})`}
+                <div className="col-span-4 text-slate-600 font-medium">
+                  {payment.isReversal
+                    ? 'Reversed Entry'
+                    : isAdmissionFee
+                      ? `Admission Fee (${paymentModeLabel})`
+                      : payment.remarks
+                        ? `${payment.remarks} (${paymentModeLabel})`
+                        : `Current payment (${paymentModeLabel})`}
                 </div>
                 <div
                   className={`col-span-3 text-right font-black tabular-nums text-sm ${
@@ -467,7 +496,7 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
   // ===========================================================================
   return (
     <div className="bg-white border border-blue-200 rounded-2xl overflow-hidden shadow-xs print:border-none">
-      {renderHeader('OFFICIAL FEE RECEIPT')}
+      {renderHeader(isAdmissionFee ? 'ADMISSION FEE RECEIPT' : 'OFFICIAL FEE RECEIPT')}
 
       <div className="p-6 space-y-5">
         {renderStudentGrid()}
@@ -480,10 +509,11 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
           <div className="p-4 bg-white flex items-center justify-between gap-4 border-b border-blue-100">
             <div>
               <div className="font-bold text-blue-950 text-sm">
+                {isAdmissionFee ? 'Admission Fee — ' : ''}
                 Course Tuition &amp; Lab Fee{student?.courseName ? ` — ${student.courseName}` : ''}
               </div>
               <div className="text-[11px] text-blue-700/80 mt-0.5">
-                {payment.remarks || `Received via ${payment.paymentMethod.toUpperCase()}`}
+                {payment.remarks || `Received via ${paymentModeLabel}`}
               </div>
             </div>
             <div className="font-black text-xl text-blue-700 shrink-0 tabular-nums">
@@ -502,14 +532,18 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
         </div>
 
         {student && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
             <div className="p-2.5 rounded-lg bg-blue-50/60 border border-blue-200">
-              <div className="text-[10px] text-blue-700 font-bold uppercase">Net Fee</div>
-              <div className="font-black text-blue-950 mt-0.5 tabular-nums">{formatINR(ledger.netCourseFee)}</div>
+              <div className="text-[10px] text-blue-700 font-bold uppercase">Main Price</div>
+              <div className="font-black text-blue-950 mt-0.5 tabular-nums">{formatINR(ledger.grossCourseFee)}</div>
             </div>
             <div className="p-2.5 rounded-lg bg-blue-50/60 border border-blue-200">
               <div className="text-[10px] text-blue-700 font-bold uppercase">Discount</div>
-              <div className="font-black text-blue-800 mt-0.5 tabular-nums">{formatINR(ledger.discount)}</div>
+              <div className="font-black text-emerald-700 mt-0.5 tabular-nums">{formatINR(ledger.discount)}</div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-blue-50/60 border border-blue-200">
+              <div className="text-[10px] text-blue-700 font-bold uppercase">Net Fee</div>
+              <div className="font-black text-blue-950 mt-0.5 tabular-nums">{formatINR(ledger.netCourseFee)}</div>
             </div>
             <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-300">
               <div className="text-[10px] text-blue-700 font-bold uppercase">Total Paid</div>
@@ -518,7 +552,7 @@ export const ReceiptPreviewCard: React.FC<ReceiptPreviewCardProps> = ({
               </div>
             </div>
             <div
-              className={`p-2.5 rounded-lg border ${
+              className={`p-2.5 rounded-lg border col-span-2 sm:col-span-1 ${
                 ledger.remainingFees > 0 ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'
               }`}
             >

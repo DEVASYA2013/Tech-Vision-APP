@@ -107,13 +107,18 @@ export function computeReceiptLedgerSummary(
       return (a.receiptNo || '').localeCompare(b.receiptNo || '');
     });
 
-  const grossCourseFee = student?.totalCourseFee || 0;
-  const discount = student?.discount || 0;
+  const discount = Math.max(0, Number(student?.discount || 0));
   const currentReceiptAmount = payment.isReversal ? 0 : Number(payment.amount || 0);
 
   let netCourseFee = student
-    ? Number(student.netPayable ?? Math.max(0, grossCourseFee - discount))
+    ? Number(student.netPayable ?? Math.max(0, Number(student.totalCourseFee || 0) - discount))
     : currentReceiptAmount;
+
+  const grossCourseFee = student
+    ? Number(student.totalCourseFee || 0) > 0
+      ? Number(student.totalCourseFee)
+      : netCourseFee + discount
+    : netCourseFee + discount;
 
   let previouslyPaid = 0;
   let priorInstallmentAmounts: number[] = [];
@@ -273,6 +278,10 @@ export function getPaymentStudentWhatsAppPhone(
 ): string | null {
   const target = explicitStudent || findStudentForPayment(payment, students);
   return formatWhatsAppPhone(target?.mobile);
+}
+
+export function isAdmissionFeePayment(payment: FeePayment): boolean {
+  return /admission/i.test(payment.remarks || '');
 }
 
 /**
